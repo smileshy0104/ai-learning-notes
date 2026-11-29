@@ -32,6 +32,11 @@ export const rmsNorm = vector => {
   const scale = Math.sqrt(vector.reduce((sum,x)=>sum+x*x,0)/vector.length);
   return vector.map(x=>x/scale);
 };
+// 20 tokens per parameter (Chinchilla rule of thumb) under C ≈ 6ND.
+export const computeOptimal = flops => {
+  const parameters = Math.sqrt(flops / 120);
+  return { parameters, tokens: 20 * parameters };
+};
 const percent = x => (x*100).toFixed(2)+'%';
 // 实验面板文案；中文必须与既有输出逐字一致，英文为对应翻译。
 const labStrings = {
@@ -52,6 +57,10 @@ const labStrings = {
     windowOption: n => `${n} 层后`,
     position: i => `位置 ${i + 1}`,
     windowNote: (n, reach) => `第 6 个位置经过 ${n} 层，理论上可接收到最近 ${reach} 个输入位置的信息；绿色表示可能有信息路径，灰色表示还没有。可达并不保证信息被完整保留。`,
+    scalingTitle: '实验：固定预算、按 20:1 分配，规模怎样一起长大',
+    scalingOption: flops => `预算 C = ${flops.toExponential(1).replace('e+','e')} FLOPs`,
+    scalingHead: ['按 20:1 推出的参数量', '训练 token 数', '单卡 10¹⁵ FLOP/s 的估算时长'],
+    scalingNote: '预算每增 10 倍，N 与 D 各约增 3.16 倍（10^0.5）。时长一列只按单卡 10¹⁵ FLOP/s 估算；真实训练要数千张卡并行，还要付出通信与低利用率的代价。另注意：每个预算都要把学习率调度走完，否则模型尚未收敛，横向比较就没有意义。', 
   },
   en: {
     temperatureTitle: 'Lab: same logits [2,1,0,−1], only the temperature changes',
@@ -70,6 +79,10 @@ const labStrings = {
     windowOption: n => `after ${n} layers`,
     position: i => `pos ${i + 1}`,
     windowNote: (n, reach) => `After ${n} layers the 6th position can in theory reach the nearest ${reach} input positions; green marks a possible information path, grey means not yet. Reachability does not guarantee that information survives intact.`,
+    scalingTitle: 'Lab: a fixed budget split 20:1, and how both sides grow',
+    scalingOption: flops => `budget C = ${flops.toExponential(1).replace('e+','e')} FLOPs`,
+    scalingHead: ['parameters from the 20:1 rule', 'training tokens', 'time at 10¹⁵ FLOP/s'],
+    scalingNote: 'Every 10× in budget multiplies N and D by about 3.16 (10^0.5). The time column assumes a single 10¹⁵ FLOP/s device; real runs use thousands of accelerators and pay for communication and idle time too. Each budget also needs its own completed learning-rate schedule, or the models are not converged and the comparison is meaningless.', 
   },
 };
 
@@ -92,6 +105,13 @@ export function renderLecture2Lab(name, lang = 'zh') {
   if (name === 'window') {
     const labels=['A','cute','teddy','bear','is','reading'];
     return `<div class="l2-lab"><p class="l2-lab-title">${S.windowTitle}</p>${[1,2,3].map(n=>`<input class="l2-radio" type="radio" name="window" id="window-${n}" ${n===1?'checked':''}>`).join('')}<div class="l2-choices">${[1,2,3].map(n=>`<label for="window-${n}">${S.windowOption(n)}</label>`).join('')}</div>${[1,2,3].map(n=>`<div class="l2-panel window-panel-${n}"><div class="l2-tokens">${labels.map((t,i)=>`<span class="${5-i<=2*n?'reachable':'outside'}">${t}<small>${S.position(i)}</small></span>`).join('')}</div><p>${S.windowNote(n, Math.min(6,2*n+1))}</p></div>`).join('')}</div>`;
+  }
+  if (name === 'scaling') {
+    const budgets = [1.2e20, 1.2e21, 1.2e22];
+    const gb = x => (x / 1e9).toFixed(2) + 'B';
+    const hours = flops => flops / 1e15 / 3600;
+    const spell = h => h < 48 ? `${h.toFixed(1)} h` : `${(h / 24).toFixed(1)} d`;
+    return `<div class="l2-lab"><p class="l2-lab-title">${S.scalingTitle}</p>${budgets.map((c,i)=>`<input class="l2-radio" type="radio" name="scaling" id="scale-${i}" ${i===0?'checked':''}>`).join('')}<div class="l2-choices">${budgets.map((c,i)=>`<label for="scale-${i}">${S.scalingOption(c)}</label>`).join('')}</div>${budgets.map((c,i)=>{const {parameters,tokens}=computeOptimal(c);return `<div class="l2-panel scale-panel-${i}"><p>${S.scalingOption(c)}</p><table><thead><tr><th>${S.scalingHead[0]}</th><th>${S.scalingHead[1]}</th><th>${S.scalingHead[2]}</th></tr></thead><tbody><tr><td>${gb(parameters)}</td><td>${gb(tokens)}</td><td>${spell(hours(c))}</td></tr></tbody></table></div>`;}).join('')}<p class="l2-scale-note">${S.scalingNote}</p></div>`;
   }
   throw new Error(`Unknown lecture 2 lab: ${name}`);
 }

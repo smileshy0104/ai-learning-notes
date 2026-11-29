@@ -44,7 +44,7 @@ test('normalization, MLM loss, compute budget, beam and context examples are con
  assert.equal((1e16 + -1e16)+1,1);assert.equal(1e16+(-1e16+1),0);
 });
 test('static labs have default selected state and all named panels',()=>{
- for(const name of ['temperature','routing','window']){
+ for(const name of ['temperature','routing','window','scaling']){
   const html=renderLecture2Lab(name);
   assert(html.includes('checked'));
   assert.equal((html.match(/class="l2-panel /g)??[]).length,3);
@@ -52,4 +52,4 @@ test('static labs have default selected state and all named panels',()=>{
  assert.throws(()=>renderLecture2Lab('not-a-lab'));
 });
 
-registerLectureContract({number:2, labs:3});
+registerLectureContract({number:2, labs:4});
