@@ -4,11 +4,11 @@ title: "Model families: BERT, GPT and three architectures"
 collection: cme295
 lecture: 2
 lang: en
-description: "Start from what one position can see, use one sentence for a fill-in and a continuation task, then work through MLM, NSP, pretraining and fine-tuning."
+description: "Start from what one position can see, use one sentence for a fill-in and a continuation task, map the three architecture families, then work through MLM, NSP, pretraining and fine-tuning."
 order: 20
 kind: lesson
 status: published
-tags: [BERT, GPT, MLM, NSP, Pretraining, Beginner]
+tags: [BERT, GPT, T5, MLM, NSP, Cross-attention, Beginner]
 ---
 
 ## 1. Drop the name-memorising
@@ -38,7 +38,37 @@ The difference is not parameter count but <strong>which positions a given positi
 
 Note the last two columns. They are not a ranking of intelligence: generative models can classify, and standard BERT can be adapted to generate. What really differs is the training objective, the visible range and the interface.
 
-## 3. One sentence, two questions
+The same "who can see whom" question gets opposite answers. An encoder's mask matrix is all ✓:
+
+| Query position | BOS | A | cute | teddy |
+| --- | --- | --- | --- | --- |
+| BOS | ✓ | ✓ | ✓ | ✓ |
+| A | ✓ | ✓ | ✓ | ✓ |
+| cute | ✓ | ✓ | ✓ | ✓ |
+| teddy | ✓ | ✓ | ✓ | ✓ |
+
+The decoder's matrix is the lower triangle, examined in the next section. Keep this all-✓ table in mind; every later difference follows from it.
+
+## 3. Encoder–decoder: what cross-attention does
+
+The original Transformer is not just "half reads, half writes". Every decoder layer contains an extra sublayer that reads the encoder's output: cross-attention.
+
+Putting it beside self-attention makes it clear:
+
+| Sublayer | Queries from | Keys and values from | Job |
+| --- | --- | --- | --- |
+| self-attention | the decoder's current position | positions the decoder has already written | keep the output coherent |
+| cross-attention | the decoder's current position | every position of the encoder output | let each output word look back at the source |
+
+Three points worth keeping:
+
+- Queries come from the decoder, so the target side decides *what to ask*; keys and values come from the encoder, so the source side decides *what can be found*.
+- The encoder runs once while the decoder runs per token; with long inputs that reuse matters.
+- The two sides follow different attention rules: the encoder is bidirectional, the decoder must be causal. So you cannot simply concatenate source and target into one sequence — a causal mask would constrain the source side too, and source tokens could no longer see each other.
+
+T5 (2020) represents this family, writing every task as "input sequence → output sequence". Its pretraining uses span corruption: contiguous spans are replaced with sentinel symbols and the decoder must restore the removed content. That is a different reconstruction task from BERT's per-token masking.
+
+## 4. One sentence, two questions
 
 Write this on paper:
 
@@ -77,7 +107,7 @@ Here is what the mask looks like for four positions `[BOS] A cute teddy`. Rows a
 
 That lower-triangular shape is the core constraint of decoder-only models. It lets training compute every position's prediction in parallel while guaranteeing that no position draws information from the future.
 
-## 4. BERT: understand language first, adapt later
+## 5. BERT: understand language first, adapt later
 
 BERT = Bidirectional Encoder Representations from Transformers, from the 2018 paper, introduced on pages 7–12.
 
@@ -97,7 +127,7 @@ A classification pipeline:
 
 `[CLS]` has nothing magical about it. It can stand for the sentence because training forces its vector to predict something (whether the next sentence follows, for instance), which in turn forces it to aggregate sentence information. Sequence-labelling tasks need not use `[CLS]`; they use each position's vector directly.
 
-## 5. How BERT is trained: two proxy tasks
+## 6. How BERT is trained: two proxy tasks
 
 Training happens in two stages. The first is pretraining: huge amounts of unlabelled text plus "proxy tasks" that teach language regularities. The second is fine-tuning: a small labelled dataset adapts the model to a concrete task.
 
@@ -136,7 +166,7 @@ Give the model two sentences and ask whether the second immediately follows the 
 
 The aim is document-level coherence, not sentence-internal fluency. The label comes from how the data was built, not from a judgement about whether the pair reads smoothly. Many later BERT variants drop NSP, so it is not a required component of encoders.
 
-## 6. What pretraining and fine-tuning each change
+## 7. What pretraining and fine-tuning each change
 
 | Stage | Data | What changes | Cost |
 | --- | --- | --- | --- |
@@ -146,7 +176,7 @@ The aim is document-level coherence, not sentence-internal fluency. The label co
 
 One common misreading: "fine-tuning usually needs little data" is relative to pretraining. It does not mean a few hundred examples are always enough. Data quality, task difficulty and distance from the pretraining distribution all matter.
 
-## 7. GPT: write every task as guessing the next token
+## 8. GPT: write every task as guessing the next token
 
 GPT = Generative Pre-trained Transformer, also 2018, introduced on pages 13–21.
 
@@ -177,9 +207,19 @@ Classify sentiment: this bear is cute. The sentiment is:
 → model continues: positive
 ```
 
+One interface covers many tasks, provided the task is written as "existing text → keep writing":
+
+| Task | Input (prompt) | Expected continuation |
+| --- | --- | --- |
+| sentiment | `Classify sentiment: this bear is cute. The sentiment is:` | `positive` |
+| translation | `Translate into English: this bear is reading.` | `The bear is reading.` |
+| field extraction | `Extract the age, output digits only: bear A is 4 this year.` | `4` |
+
+All three are teaching constructions, not a claim that a real model is this stable under any prompt. Note the third row: extraction is phrased as generation, and the output is the text `4`, not an integer type.
+
 An important boundary: <strong>"no retraining per task" is a convenience, not proof that every GPT model follows instructions out of the box.</strong> Early base models needed prompt engineering or fine-tuning to be reliable; the prompting section returns to this.
 
-## 8. If both can write, why did decoder-only win
+## 9. If both can write, why did decoder-only win
 
 Both families generate text; the difference is how input is handled:
 
@@ -193,18 +233,36 @@ Both families generate text; the difference is how input is handled:
 
 The lecture's conclusion: both paradigms were tried, and most people ended up with decoder-only — not because it is more accurate on every task, but because it is simpler. There is no separate path for input; any task is "give some text and keep writing".
 
-## 9. You should now be able to answer
+## 10. How to choose today
+
+All three families remain in use, with different jobs:
+
+| Need | Usual choice | Why |
+| --- | --- | --- |
+| text embeddings, retrieval, similarity | encoder-only | bidirectional attention gives a stable whole-passage representation |
+| single-sentence or short-text classification, sequence labelling | encoder-only | the representation already suffices; add a small head |
+| chat, writing, code generation | decoder-only | one "keep writing" interface covers every task |
+| conversions with a clear input/output boundary, such as translation or speech to text | encoder–decoder | the source side is encoded bidirectionally, the target side stays strictly causal |
+
+One more thing to remember: the choice is often driven by ecosystem rather than pure technical merit. Today's tooling, fine-tuning scripts and inference optimisations mostly target decoder-only, which makes it the path of least resistance for new projects.
+
+## 11. You should now be able to answer
 
 <details><summary>If the encoder is gone, what happens to cross-attention?</summary><p>Standard decoder-only removes it entirely, keeping causal self-attention and the feed-forward layers. It does not set encoder outputs to zero; that input path simply does not exist.</p></details>
 <details><summary>What is the deepest difference between MLM and next-token prediction?</summary><p>What the predicting position may see. MLM positions see both sides; causal language-model positions see only the left. Input construction and where the loss is computed follow from that.</p></details>
 <details><summary>Why does BERT need [CLS]?</summary><p>To give sentence-level tasks one fixed aggregation position. Its ability to aggregate comes from training, not from the symbol itself.</p></details>
+<details><summary>Where do cross-attention's queries, keys and values come from?</summary><p>Queries come from the decoder's current position; keys and values come from all encoder positions. The target side decides what to ask, the source side decides what can be found.</p></details>
+<details><summary>Could you concatenate source and target and use a causal mask?</summary><p>You could, but it is equivalent to decoder-only: source tokens would see only their left, losing bidirectional information. Bidirectional source understanding needs a separate encoder path.</p></details>
+<details><summary>Which tasks still use encoder–decoder today?</summary><p>Conversions with a clear input/output boundary, such as translation, speech recognition and structured transforms, where the source needs bidirectional understanding and the target must stay causal.</p></details>
 
-## 10. Commonly confused points
+## 12. Commonly confused points
 
 - <strong>BERT is not "classification only"</strong>: it emits a contextual vector per position, usable for many tasks.
 - <strong>GPT is not "generation only"</strong>: classification can be phrased as generation.
 - <strong>NSP is not mandatory</strong>: it is one training objective of classic BERT.
 - <strong>decoder-only popularity does not erase other families</strong>: T5 and encoder-based retrieval models remain widely used.
 - <strong>`[MASK]` appears only in training</strong>: inference never contains it, an inherent gap in MLM.
+- Cross-attention is not self-attention: its keys and values come from the encoder.
+- An encoder is bidirectional because it lacks a causal mask, not because it is larger.
 
 Source: PDF pages 6–21 and the matching transcript. The 15% and 80/10/10 figures are background from the original paper; the loss value, causal-mask table and sentiment example are teaching constructions.

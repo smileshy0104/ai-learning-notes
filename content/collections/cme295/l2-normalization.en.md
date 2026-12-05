@@ -4,7 +4,7 @@ title: "Normalisation: Pre-Norm and RMSNorm"
 collection: cme295
 lecture: 2
 lang: en
-description: "Separate 'where normalisation sits' from 'which formula it uses', then hand-calculate LayerNorm and RMSNorm on [1,3]."
+description: "Start from what normalisation is for, then separate 'where it sits' from 'which formula it uses', and hand-calculate LayerNorm and RMSNorm on [1,3]."
 order: 70
 kind: lesson
 status: published
@@ -17,12 +17,40 @@ Pages 84–88 of the PDF. Beginners read "Pre-Norm" and "RMSNorm" as two names f
 
 | Question | Options | Concern |
 | --- | --- | --- |
-| Which side of the sublayer does normalisation sit on? | Post-Norm / Pre-Norm | whether gradients flow back smoothly |
-| Which formula performs the normalisation? | LayerNorm / RMSNorm | centering, and how many learned parameters |
+| Where does it sit? | Post-Norm / Pre-Norm | gradient flow |
+| Which formula? | LayerNorm / RMSNorm | centering, parameters |
 
 The two combine freely. Today's models commonly use Pre-Norm with RMSNorm, but that is a convention, not the claim that "Pre-Norm is RMSNorm".
 
-## 2. Residual connections first
+But before "where" and "which formula", there is a more basic question: <strong>why normalise at all</strong>?
+
+## 2. What normalisation is actually for
+
+Every layer does "weighted sum plus activation", and the scale of its output drifts with depth. Suppose one layer's output is uniformly magnified by 1.5. By layer 20:
+
+```text
+1.5²⁰ ≈ 3325
+```
+
+Shrink by 0.5 instead and layer 20 is left with:
+
+```text
+0.5²⁰ ≈ 0.00000095
+```
+
+The first case blows activations up and gradients lose control; the second decays the signal towards zero, so later layers learn nothing. Normalisation <strong>pulls the numbers back into a workable range</strong> (near mean 0, variance 1) at every position, which keeps a deep stack trainable and allows larger learning rates.
+
+Keep it apart from batch normalisation, which beginners often confuse:
+
+| Method | Statistics over | Batch-dependent |
+| --- | --- | --- |
+| BatchNorm | one channel across samples | yes, results change with batch composition |
+| LayerNorm | one sample's own features | no, each token is independent |
+
+Transformers handle variable-length sequences with padding, so they prefer the batch-independent LayerNorm.
+
+
+## 3. Residual connections first
 
 To understand "which side", you need the shape of a sublayer.
 
@@ -36,7 +64,7 @@ Why add plainly? Because x is a direct path: gradients travel back along it with
 
 The placement question then asks: does the Norm wrap the sum, or sit inside the branch?
 
-## 3. Post-Norm and Pre-Norm
+## 4. Post-Norm and Pre-Norm
 
 ```text
 Post-Norm: y = Norm(x + f(x))      ← add first, then normalise
@@ -45,7 +73,7 @@ Pre-Norm:  y = x + f(Norm(x))      ← normalise first, then enter the sublayer
 
 (Dropout is omitted; it does not change the argument.)
 
-<div class="flow"><span class="chip">Post: x → f → add x → Norm</span><span class="chip">Pre: x → Norm → f → add x</span></div>
+<div class="l2-figure-scroll"><svg viewBox="0 0 700 145" role="img" aria-label="Post-Norm and Pre-Norm residual paths: normalisation after addition or before the sublayer" style="width:100%;max-width:700px"><defs><marker id="norm-arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="var(--diagram-arrow)"/></marker></defs><text x="113" y="18" fill="var(--ink)" font-size="12" font-weight="600" text-anchor="middle">Post-Norm: add, then normalise</text><rect x="18" y="55" width="52" height="28" rx="5" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="44" y="73" fill="var(--ink)" font-size="11" text-anchor="middle">input x</text><rect x="90" y="35" width="52" height="28" rx="5" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="116" y="53" fill="var(--ink)" font-size="11" text-anchor="middle">sublayer f</text><path d="M70 69H88V49H90" fill="none" stroke="var(--diagram-arrow)" stroke-width="1.3" marker-end="url(#norm-arrow)"/><circle cx="168" cy="49" r="14" fill="var(--accent)"/><text x="168" y="54" fill="var(--on-accent)" font-size="16" text-anchor="middle">＋</text><path d="M142 49H152" stroke="var(--diagram-arrow)" stroke-width="1.3" marker-end="url(#norm-arrow)"/><path d="M44 83V104H168V65" fill="none" stroke="var(--muted)" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#norm-arrow)"/><rect x="190" y="35" width="52" height="28" rx="5" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="216" y="53" fill="var(--ink)" font-size="11" text-anchor="middle">Norm</text><path d="M182 49H188" stroke="var(--diagram-arrow)" stroke-width="1.3" marker-end="url(#norm-arrow)"/><rect x="262" y="35" width="52" height="28" rx="5" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="288" y="53" fill="var(--ink)" font-size="11" text-anchor="middle">output y</text><path d="M242 49H260" stroke="var(--diagram-arrow)" stroke-width="1.3" marker-end="url(#norm-arrow)"/><text x="460" y="18" fill="var(--ink)" font-size="12" font-weight="600" text-anchor="middle">Pre-Norm: normalise, then add</text><rect x="365" y="55" width="52" height="28" rx="5" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="391" y="73" fill="var(--ink)" font-size="11" text-anchor="middle">input x</text><rect x="437" y="35" width="52" height="28" rx="5" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="463" y="53" fill="var(--ink)" font-size="11" text-anchor="middle">Norm</text><path d="M417 69H435V49H437" fill="none" stroke="var(--diagram-arrow)" stroke-width="1.3" marker-end="url(#norm-arrow)"/><rect x="509" y="35" width="52" height="28" rx="5" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="535" y="53" fill="var(--ink)" font-size="11" text-anchor="middle">sublayer f</text><path d="M489 49H507" stroke="var(--diagram-arrow)" stroke-width="1.3" marker-end="url(#norm-arrow)"/><circle cx="587" cy="49" r="14" fill="var(--accent)"/><text x="587" y="54" fill="var(--on-accent)" font-size="16" text-anchor="middle">＋</text><path d="M561 49H571" stroke="var(--diagram-arrow)" stroke-width="1.3" marker-end="url(#norm-arrow)"/><rect x="609" y="35" width="52" height="28" rx="5" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="635" y="53" fill="var(--ink)" font-size="11" text-anchor="middle">output y</text><path d="M601 49H607" stroke="var(--diagram-arrow)" stroke-width="1.3" marker-end="url(#norm-arrow)"/><path d="M391 83V104H587V65" fill="none" stroke="var(--muted)" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#norm-arrow)"/><text x="350" y="137" fill="var(--muted)" font-size="10.5" text-anchor="middle">residual highway</text></svg></div><p class="l2-figure-caption">schematic, redrawn for teaching</p>
 
 The difference in one line each:
 
@@ -58,7 +86,7 @@ Pre-Norm keeps the highway clean, so gradients reach shallow layers more easily 
 
 <strong>Without overpromising</strong>: Pre-Norm does not guarantee that any depth trains. It improves conditioning; initialisation, optimiser, numeric precision and depth still matter. Also, Pre-Norm leaves the output unnormalised, so magnitudes can grow with depth — some implementations append a final Norm for that reason.
 
-## 4. LayerNorm: subtract the mean, then scale by standard deviation
+## 5. LayerNorm: subtract the mean, then scale by standard deviation
 
 Now the formula. For a d-dimensional token representation x:
 
@@ -75,10 +103,13 @@ Term by term:
 - `σ²`: variance, how spread out the numbers are.
 - `(x − μ)/√(σ² + ε)`: divide by the standard deviation so the result has variance near one, called <strong>scaling</strong>.
 - `ε`: a tiny constant preventing division by zero.
-- `γ`, `β`: learnable scale and shift, letting the model restore some magnitude and offset.
+- `γ`, `β`: learnable scale and shift; initialised at γ=1, β=0, so training starts from the normalised result and learns whether to restore magnitude or offset.
 - `⊙`: element-wise multiplication.
 
 Direction matters: statistics are computed <strong>along the feature dimension</strong>, over one token's own numbers, not across tokens.
+
+<strong>If we normalise, why keep γ and β?</strong> Because normalisation throws away scale information, and some layers may genuinely need larger magnitudes to express something. γ and β hand that decision to the model: learn 1 and 0 to stay standardised, or learn other values to rescale. That is also why RMSNorm keeps γ but often drops β — the offset matters less than the scale.
+
 
 ### Calculate [1, 3]
 
@@ -94,7 +125,9 @@ LN([1,3]) = [−1, 1]
 
 Mean zero, variance one — LayerNorm's target.
 
-## 5. RMSNorm: skip the mean, scale by the root mean square
+<div class="l2-figure-scroll"><svg viewBox="0 0 650 210" role="img" aria-label="LayerNorm and RMSNorm applied to vector [1,3]" style="width:100%;max-width:650px"><text x="325" y="18" fill="var(--ink)" font-size="12" font-weight="600" text-anchor="middle">LayerNorm: subtract mean / RMSNorm: scale only</text><text x="125" y="43" fill="var(--muted)" font-size="11" text-anchor="middle">输入 [1, 3] →</text><rect x="45" y="55" width="30" height="20" rx="3" fill="var(--diagram-arrow)"/><text x="60" y="50" fill="var(--muted)" font-size="10" text-anchor="middle">1</text><rect x="93" y="15" width="30" height="60" rx="3" fill="var(--diagram-arrow)"/><text x="108" y="10" fill="var(--muted)" font-size="10" text-anchor="middle">3</text><path d="M120 78V128" stroke="var(--diagram-arrow)" stroke-width="1.3" marker-end="url(#norm2-arrow)"/><text x="60" y="155" fill="var(--muted)" font-size="10" text-anchor="middle">−1</text><text x="108" y="155" fill="var(--muted)" font-size="10" text-anchor="middle">1</text><rect x="45" y="115" width="30" height="30" rx="3" fill="var(--diagram-arrow)"/><rect x="93" y="115" width="30" height="30" rx="3" fill="var(--accent)"/><text x="125" y="190" fill="var(--muted)" font-size="10.5" text-anchor="middle">均值 0，方差 1</text><text x="435" y="43" fill="var(--muted)" font-size="11" text-anchor="middle">输入 [1, 3] →</text><rect x="355" y="55" width="30" height="20" rx="3" fill="var(--diagram-arrow)"/><text x="370" y="50" fill="var(--muted)" font-size="10" text-anchor="middle">1</text><rect x="403" y="15" width="30" height="60" rx="3" fill="var(--diagram-arrow)"/><text x="418" y="10" fill="var(--muted)" font-size="10" text-anchor="middle">3</text><path d="M430 78V128" stroke="var(--diagram-arrow)" stroke-width="1.3" marker-end="url(#norm2-arrow)"/><text x="370" y="155" fill="var(--muted)" font-size="10" text-anchor="middle">0.447</text><text x="418" y="155" fill="var(--muted)" font-size="10" text-anchor="middle">1.342</text><rect x="355" y="133" width="30" height="12" rx="3" fill="var(--diagram-arrow)"/><rect x="403" y="105" width="30" height="40" rx="3" fill="var(--accent)"/><text x="435" y="190" fill="var(--muted)" font-size="10.5" text-anchor="middle">保留 1:3 比例</text><defs><marker id="norm2-arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="var(--diagram-arrow)"/></marker></defs></svg></div><p class="l2-figure-caption">schematic, redrawn for teaching</p>
+
+## 6. RMSNorm: skip the mean, scale by the root mean square
 
 ```text
 RMS(x) = √(mean(x²))
@@ -125,7 +158,9 @@ Side by side:
 
 <strong>Why is it cheaper?</strong> One fewer mean, one fewer parameter group, one fewer subtraction — meaningful when accumulated across a large model. Empirically it performs comparably, which is why many current models use it.
 
-## 6. Verify what centering removes
+<div class="l2-figure-scroll"><svg viewBox="0 0 650 190" role="img" aria-label="Effect of a shared shift: LayerNorm stays the same, RMSNorm changes" style="width:100%;max-width:650px"><text x="325" y="18" fill="var(--ink)" font-size="12" font-weight="600" text-anchor="middle">add 2 to both: [1,3] → [3,5]</text><rect x="70" y="45" width="210" height="46" rx="6" fill="var(--soft)" stroke="var(--accent)"/><text x="175" y="65" fill="var(--accent)" font-size="11.5" text-anchor="middle">LayerNorm: unchanged</text><text x="175" y="82" fill="var(--muted)" font-size="11" text-anchor="middle">[1,3] → [−1, 1]</text><rect x="370" y="45" width="210" height="46" rx="6" fill="var(--soft)" stroke="var(--diagram-arrow)"/><text x="475" y="65" fill="var(--diagram-arrow)" font-size="11.5" text-anchor="middle">RMSNorm: changes</text><text x="475" y="82" fill="var(--muted)" font-size="11" text-anchor="middle">[1,3] → [0.447, 1.213]</text><text x="325" y="125" fill="var(--muted)" font-size="11" text-anchor="middle">LayerNorm removes the shared shift; RMSNorm keeps it</text><path d="M325 32V42" stroke="var(--diagram-arrow)" stroke-width="1.3" marker-end="url(#norm3-arrow)"/><defs><marker id="norm3-arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="var(--diagram-arrow)"/></marker></defs></svg></div><p class="l2-figure-caption">schematic, redrawn for teaching</p>
+
+## 7. Verify what centering removes
 
 Add 2 to both inputs, turning [1,3] into [3,5]. Which operator changes?
 
@@ -152,7 +187,7 @@ The result changes: RMSNorm keeps the shift and compresses magnitude only.
 
 That is the deepest difference: <strong>LayerNorm is invariant to a shared shift; RMSNorm is not.</strong> Which is better depends on the task and training dynamics; there is no universal answer.
 
-## 7. Do not confuse placement with formula
+## 8. Do not confuse placement with formula
 
 Using the teaching sublayer `f(u) = 2u`, x=[1,3], same γ and β:
 
@@ -169,7 +204,7 @@ Different results. This is not arithmetic trivia: <strong>both placement and for
 
 Real sublayers are not such simple linear maps, so moving a layer around does not preserve the original model.
 
-## 8. Common combinations in modern models
+## 9. Common combinations in modern models
 
 | Era | Common combination | Reason |
 | --- | --- | --- |
@@ -179,13 +214,15 @@ Real sublayers are not such simple linear maps, so moving a layer around does no
 
 The subtitle's "pre-surgery / post-surgery normalisation" and similar renderings are mistranslations of Pre/Post-Norm; read the English terms.
 
-## 9. Check your understanding
+## 10. Check your understanding
 
 <details><summary>Does RMSNorm turn every number into 1?</summary><p>No. It divides by a single scale, preserving ratios between components. [1,3] becomes about [0.4472, 1.3416], still 1:3.</p></details>
 <details><summary>Are Pre-Norm and the residual connection redundant?</summary><p>No. The residual provides a direct path for x; Pre-Norm decides where normalisation sits in the branch. They cooperate on optimisation but do different jobs.</p></details>
 <details><summary>Why do deep models prefer Pre-Norm?</summary><p>It leaves the residual highway unnormalised, so gradients travel back more easily and training is more stable. This does not mean Post-Norm cannot train; it usually needs more careful hyperparameters.</p></details>
+<details><summary>How do LayerNorm and BatchNorm differ?</summary><p>Different statistics: BatchNorm pools across samples per channel and therefore depends on batch composition; LayerNorm uses one sample's own features and is batch-independent. Variable lengths and padding make the former awkward.</p></details>
+<details><summary>Normalisation removes scale — why keep γ and β?</summary><p>So the model can decide whether to restore magnitude and offset. Initialising γ=1, β=0 starts from the standardised result and adapts during training.</p></details>
 
-## 10. Commonly confused points
+## 11. Commonly confused points
 
 - Pre/Post is about <strong>placement</strong>; Layer/RMS is about <strong>formula</strong>.
 - RMSNorm is not "LayerNorm without the square root"; it is normalisation without centering.
