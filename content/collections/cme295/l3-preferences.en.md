@@ -55,7 +55,7 @@ Model judges may have length, position and style biases; similarity metrics such
 
 If ordinary SFT puts a bad answer in the target field, it teaches the model to imitate it. Preference optimisation puts the **relationship** between winner and loser into the objective — a different form.
 
-That said, SFT’s softmax cross-entropy does push down non-target candidates through normalisation. So “there was no negative signal at all before” is classroom shorthand, not a mathematical fact.
+That said, SFT’s [softmax cross-entropy](basics.html#part-8) does push down non-target candidates through normalisation. So “there was no negative signal at all before” is classroom shorthand, not a mathematical fact.
 
 ## 6. Preference data cannot fix every error
 

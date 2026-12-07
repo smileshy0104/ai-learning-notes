@@ -58,10 +58,6 @@
 
 后面的统一教学任务会固定条件：Brown 只允许手洗、Panda 可机洗但不能烘干、Polar 两者都允许。这样可独立验证答案，而不是凭语气好坏判断。
 
-### 阅读说明
-
-内容根据第三讲课件与英文字幕整理，包含教学补充。模型规格与产品示例以课件日期为准。强化学习的完整数学推导留到第四讲，本讲重点是训练流程、直觉与小例子。
-
 ### 学习时持续追问四件事
 
 - **数据从哪来？** 固定语料、人类示范、当前模型采样还是教师预测？
@@ -80,7 +76,51 @@ PDF 第 8–22 页。预训练用大量文本和代码建立可复用的语言�
 
 **下一 token 预测**要求：给定已有前缀，给真实的下一 token 分配高概率。语法、常识、代码模式等可能在完成这个任务时被学到，但不等于模型获取了一套可保证真实、完整的知识库。
 
-### 2. Teacher forcing 是什么？
+先把三个容易混淆的对象分开，后面的公式都建立在这个区分上：
+
+- 模型在每个位置输出的是**词表上的一整条概率分布**，不是一个答案，也不是一个分数。
+- 训练只检查这条分布**给真实 token 打了多少概率**，其余候选只通过"抢走"这份概率间接影响损失。
+- 参数更新来自这个概率对参数的**梯度**，而不是把正确 token 直接写进权重。
+
+### 2. 一次预测：从 logits 到交叉熵
+
+设某位置的前缀是 `A`。为便于手算，词表只有 4 个候选，模型给出 [logits](../../content/collections/cme295/basics.md#part-7)（softmax 之前的原始分数，第一讲概念 6 有定义与手算）：
+
+| 候选 | logit z |
+| --- | --- |
+| teddy | 2.0 |
+| cute | 1.0 |
+| bear | 0.5 |
+| [其他] | 0.0 |
+
+softmax 把任意实数 logits 变成和为 1 的概率：
+
+```text
+p_i = exp(z_i) / Σ_j exp(z_j) - softmax 函数的数学表达式
+Σ exp(z) = 7.3891 + 2.7183 + 1.6487 + 1.0000 = 12.7561
+p = [0.5793, 0.2131, 0.1293, 0.0784]        和为 1
+```
+
+真实下一词是 teddy，所以这一位置的损失只看第一项：
+
+```text
+−ln p(teddy) = −ln 0.5793 ≈ 0.5460 nats
+```
+
+这个数在衡量什么？改变 teddy 的概率，看损失怎么变：
+
+| teddy 的概率 | 损失 −ln p | 读法 |
+| --- | --- | --- |
+| 1.0 | 0 | 完全确定，损失为零 |
+| 0.9 | 0.1054 | 很有把握，损失很小 |
+| 0.5793 | 0.5460 | 上例 |
+| 0.1 | 2.3026 | 几乎没猜到，损失很大 |
+
+注意从 0.9 到 0.1：概率缩小 9 倍，损失只增加约 2.2。对数把"概率的倍数"变成了"损失的加法"，这正是它适合做损失函数的原因之一。
+
+softmax 还有一个性质：给所有 logits 加同一个常数，概率不变。**只有 logits 之间的差距携带信息**，这也是后面偏好建模只关心分数差的原因之一。
+
+### 3. Teacher forcing 是什么？
 
 **定义：** 训练时使用数据中真实的前一个 token 作为后续预测的输入，即使模型刚才预测错了，也不把那个错误预测接回去。
 
@@ -90,15 +130,23 @@ PDF 第 8–22 页。预训练用大量文本和代码建立可复用的语言�
 训练目标：  A  teddy bear [EOS]
 ```
 
-例如 A 后模型更偏向 cute，但训练文本是 teddy。后续位置仍输入真实的 teddy，教模型在这个真实前缀上预测 bear。
+例如 A 之后模型更偏向 cute，但训练文本是 teddy。后续位置仍输入真实的 teddy，教模型在这个真实前缀上预测 bear。
 
-<div class="flow"><span class="chip">真实前缀</span><span class="arrow">→ 固定本次参数前向 →</span><span class="chip">各位置的词表概率</span><span class="arrow">→ 对照下一 token →</span><span class="chip">损失、反向、更新</span></div>
+<div class="l3-figure-scroll"><svg viewBox="0 0 520 200" role="img" aria-label="Teacher forcing 示意：输入与目标序列错开一位，四个目标位置各产生一个损失项" style="width:100%;max-width:520px"><text x="260" y="18" fill="var(--ink)" font-size="12.5" text-anchor="middle" font-weight="600">同一条序列，输入与目标错开一位</text><text x="18" y="69" fill="var(--muted)" font-size="11">输入</text><text x="18" y="137" fill="var(--muted)" font-size="11">目标</text><rect x="52" y="48" width="70" height="34" rx="6" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="87" y="70" fill="var(--ink)" font-size="11" text-anchor="middle">[BOS]</text><rect x="132" y="48" width="70" height="34" rx="6" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="167" y="70" fill="var(--ink)" font-size="11" text-anchor="middle">A</text><rect x="212" y="48" width="70" height="34" rx="6" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="247" y="70" fill="var(--ink)" font-size="11" text-anchor="middle">teddy</text><rect x="292" y="48" width="70" height="34" rx="6" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="327" y="70" fill="var(--ink)" font-size="11" text-anchor="middle">bear</text><rect x="132" y="116" width="70" height="34" rx="6" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="167" y="138" fill="var(--ink)" font-size="11" text-anchor="middle">A</text><rect x="212" y="116" width="70" height="34" rx="6" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="247" y="138" fill="var(--ink)" font-size="11" text-anchor="middle">teddy</text><rect x="292" y="116" width="70" height="34" rx="6" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="327" y="138" fill="var(--ink)" font-size="11" text-anchor="middle">bear</text><rect x="372" y="116" width="70" height="34" rx="6" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="407" y="138" fill="var(--ink)" font-size="11" text-anchor="middle">[EOS]</text><path d="M87 82L163.5 114.5" fill="none" stroke="var(--diagram-arrow)" stroke-width="1.5" stroke-dasharray="5 3"/><path d="M159.0 116.9L167 116L162.1 109.6" fill="none" stroke="var(--diagram-arrow)" stroke-width="1.5"/><path d="M167 82L243.5 114.5" fill="none" stroke="var(--diagram-arrow)" stroke-width="1.5" stroke-dasharray="5 3"/><path d="M239.0 116.9L247 116L242.1 109.6" fill="none" stroke="var(--diagram-arrow)" stroke-width="1.5"/><path d="M247 82L323.5 114.5" fill="none" stroke="var(--diagram-arrow)" stroke-width="1.5" stroke-dasharray="5 3"/><path d="M319.0 116.9L327 116L322.1 109.6" fill="none" stroke="var(--diagram-arrow)" stroke-width="1.5"/><path d="M327 82L403.5 114.5" fill="none" stroke="var(--diagram-arrow)" stroke-width="1.5" stroke-dasharray="5 3"/><path d="M399.0 116.9L407 116L402.1 109.6" fill="none" stroke="var(--diagram-arrow)" stroke-width="1.5"/><text x="167" y="172" fill="var(--accent)" font-size="10.5" text-anchor="middle">−ln p₁</text><text x="247" y="172" fill="var(--accent)" font-size="10.5" text-anchor="middle">−ln p₂</text><text x="327" y="172" fill="var(--accent)" font-size="10.5" text-anchor="middle">−ln p₃</text><text x="407" y="172" fill="var(--accent)" font-size="10.5" text-anchor="middle">−ln p₄</text><text x="260" y="192" fill="var(--muted)" font-size="10.5" text-anchor="middle">一次前向同时得到 4 个损失项，训练时再对它们取平均</text></svg></div>
+<p class="l3-figure-caption">示意图（教学重绘）：虚线表示用该位置的输出预测下一个 token</p>
 
 “forcing”不表示跳过学习或直接把正确答案写入权重，模型仍然要根据损失算梯度。
 
-### 3. 全句已经给进去了，为什么没偷看答案？
+**为什么这样做：** 若把模型自己的预测接回输入，第 3 个位置就要等第 2 个位置算完才能开始，整条序列只能串行训练；而且早期预测一旦错了，后面所有位置都在学"错误前缀之后该写什么"。teacher forcing 让所有位置共享同一次前向，训练可以并行，梯度集中在"给定正确前缀时选对下一个词"。
+
+代价是训练与推理的输入分布不同：推理时的前缀来自模型自己。这个差异常称为 exposure bias 的相关问题，后续基于模型采样的训练试图减少某些失配，但并不自动消除所有误差。本讲后面的 RLHF、GRPO 和 on-policy 蒸馏都属于"在模型自己生成的前缀上继续训练"，可以看作对这个问题的一部分回应。
+
+### 4. 全句已经给进去了，为什么没偷看答案？
 
 因果掩码确保位置 t 的表示只能读取位置 ≤t，再用它预测位置 t+1。因此可以一次输入整条训练序列、并行计算多个位置的损失。
+
+<div class="l3-figure-scroll"><svg viewBox="0 0 520 244" role="img" aria-label="因果掩码矩阵：每行只允许读取当前位置及更早的列，右上方未来位置被掩码挡住" style="width:100%;max-width:520px"><text x="260" y="18" fill="var(--ink)" font-size="12.5" text-anchor="middle" font-weight="600">因果掩码：第 t 行只能读到第 1…t 列</text><text x="134" y="48" fill="var(--muted)" font-size="10.5" text-anchor="middle">1</text><text x="164" y="48" fill="var(--muted)" font-size="10.5" text-anchor="middle">2</text><text x="194" y="48" fill="var(--muted)" font-size="10.5" text-anchor="middle">3</text><text x="224" y="48" fill="var(--muted)" font-size="10.5" text-anchor="middle">4</text><text x="254" y="48" fill="var(--muted)" font-size="10.5" text-anchor="middle">5</text><text x="112" y="75" fill="var(--muted)" font-size="10.5" text-anchor="end">1</text><rect x="120" y="56" width="28" height="28" rx="3" fill="var(--accent)" stroke="var(--accent)"/><rect x="150" y="56" width="28" height="28" rx="3" fill="var(--soft)" stroke="var(--diagram-line)"/><rect x="180" y="56" width="28" height="28" rx="3" fill="var(--soft)" stroke="var(--diagram-line)"/><rect x="210" y="56" width="28" height="28" rx="3" fill="var(--soft)" stroke="var(--diagram-line)"/><rect x="240" y="56" width="28" height="28" rx="3" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="112" y="105" fill="var(--muted)" font-size="10.5" text-anchor="end">2</text><rect x="120" y="86" width="28" height="28" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="3 3"/><rect x="150" y="86" width="28" height="28" rx="3" fill="var(--accent)" stroke="var(--accent)"/><rect x="180" y="86" width="28" height="28" rx="3" fill="var(--soft)" stroke="var(--diagram-line)"/><rect x="210" y="86" width="28" height="28" rx="3" fill="var(--soft)" stroke="var(--diagram-line)"/><rect x="240" y="86" width="28" height="28" rx="3" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="112" y="135" fill="var(--muted)" font-size="10.5" text-anchor="end">3</text><rect x="120" y="116" width="28" height="28" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="3 3"/><rect x="150" y="116" width="28" height="28" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="3 3"/><rect x="180" y="116" width="28" height="28" rx="3" fill="var(--accent)" stroke="var(--accent)"/><rect x="210" y="116" width="28" height="28" rx="3" fill="var(--soft)" stroke="var(--diagram-line)"/><rect x="240" y="116" width="28" height="28" rx="3" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="112" y="165" fill="var(--muted)" font-size="10.5" text-anchor="end">4</text><rect x="120" y="146" width="28" height="28" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="3 3"/><rect x="150" y="146" width="28" height="28" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="3 3"/><rect x="180" y="146" width="28" height="28" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="3 3"/><rect x="210" y="146" width="28" height="28" rx="3" fill="var(--accent)" stroke="var(--accent)"/><rect x="240" y="146" width="28" height="28" rx="3" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="112" y="195" fill="var(--muted)" font-size="10.5" text-anchor="end">5</text><rect x="120" y="176" width="28" height="28" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="3 3"/><rect x="150" y="176" width="28" height="28" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="3 3"/><rect x="180" y="176" width="28" height="28" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="3 3"/><rect x="210" y="176" width="28" height="28" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="3 3"/><rect x="240" y="176" width="28" height="28" rx="3" fill="var(--accent)" stroke="var(--accent)"/><rect x="300" y="60" width="18" height="18" rx="3" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="326" y="74" fill="var(--muted)" font-size="10.5">可读取（含自身）</text><rect x="300" y="92" width="18" height="18" rx="3" fill="var(--accent)" stroke="var(--accent)"/><text x="326" y="106" fill="var(--muted)" font-size="10.5">对角线：自己预测下一个</text><rect x="300" y="124" width="18" height="18" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="3 3"/><text x="326" y="138" fill="var(--muted)" font-size="10.5">被挡住：未来的 token</text><text x="260" y="232" fill="var(--muted)" font-size="10.5" text-anchor="middle">位置 t 的表示只读 1…t，所以多个位置的损失可以一次并行算完</text></svg></div>
+<p class="l3-figure-caption">示意图（教学重绘）：行是做预测的位置，列是它可以读取的输入位置</p>
 
 | 当前输入位置 | 可读取 | 预测目标 |
 | --- | --- | --- |
@@ -107,19 +155,35 @@ PDF 第 8–22 页。预训练用大量文本和代码建立可复用的语言�
 | teddy | [BOS], A, teddy | bear |
 | bear | [BOS], A, teddy, bear | [EOS] |
 
-**训练／推理差异：** 推理把模型自己选出的 token 接回输入，训练主要使用真实前缀。这个分布差异常称为 exposure bias 的相关问题，后续基于模型采样的训练试图减少某些失配，但并不自动消除所有误差。
+"并行"指不同位置的前向计算互不依赖，不是取消因果条件：位置 2 的表示里没有位置 3 的信息，所以它预测"位置 3 是什么"仍然是真正的预测，而不是抄写。
 
-### 4. 交叉熵从哪里来？
+### 5. 交叉熵从哪里来？
 
-设序列为 x₁,…,x_T，模型参数为 θ。
+不要背公式。设序列为 x₁,…,x_T，模型参数为 θ，跟着四个问题走一遍，每一步只做一件事。单 token 的交叉熵 `−ln p(真实)` 在[第一讲概念 7](../../content/collections/cme295/basics.md#part-8)已有定义；这里推的是它对整条序列的形式。
+
+**第一步：想最大化什么？** 让模型给训练数据尽可能高的概率。整条序列的概率按链式法则拆成逐个 token 的条件概率：
 
 ```text
-序列概率：Pθ(x₁,…,x_T)=∏ₜ Pθ(xₜ | x_<t)
-最大化概率 ↔ 最大化 Σₜ ln Pθ(xₜ | x_<t)
-训练常用最小化：L_CE=−(1/T) Σₜ ln Pθ(xₜ | x_<t)
+Pθ(x₁,…,x_T)=∏ₜ Pθ(xₜ | x_<t)
 ```
 
-对数把连乘变连加，避免长串小概率连乘下溢；加负号是从最大化转成最小化；除以活动 token 数控制规模。
+**第二步：连乘不好算。** 每个 P 都在 0 到 1 之间，一千个相乘会小到浮点数下溢。取对数，连乘变连加：
+
+```text
+ln Pθ(x₁,…,x_T)=Σₜ ln Pθ(xₜ | x_<t)
+```
+
+**第三步：优化器习惯最小化。** 加负号，"最大化对数概率"变成"最小化负对数似然"：
+
+```text
+−Σₜ ln Pθ(xₜ | x_<t)
+```
+
+**第四步：不要让数值随长度涨。** 100 个 token 的序列总和自然比 10 个 token 的大，但这不代表模型更差。除以计分 token 数 T，得到平均每个 token 的损失：
+
+```text
+L_CE=−(1/T) Σₜ ln Pθ(xₜ | x_<t)
+```
 
 实际计算用稳定的 log-softmax 或等价实现，不是先真的算出可能下溢的整句乘积再取 log。
 
@@ -127,41 +191,75 @@ PDF 第 8–22 页。预训练用大量文本和代码建立可复用的语言�
 
 假设给四个真实目标 token 的条件概率是 `[0.5,0.25,0.8,0.5]`：
 
+| 目标位置 | 目标 token 的概率 | 本项 −ln p |
+| --- | --- | --- |
+| 1 | 0.5 | 0.6931 |
+| 2 | 0.25 | 1.3863 |
+| 3 | 0.8 | 0.2231 |
+| 4 | 0.5 | 0.6931 |
+
 ```text
 序列概率=0.5×0.25×0.8×0.5=0.05
-负对数似然总量=−ln(0.05)≈2.9957 nats
+负对数似然总量=0.6931+1.3863+0.2231+0.6931≈2.9957 nats
 平均损失=2.9957/4≈0.7489 nats/token
 ```
 
 这些数字来自不同前缀下的目标项，不要求它们彼此相加为 1；每个位置自己的完整词表分布才应归一化。
 
-### 5. Bits Per Byte：换一个分母比较
+#### 损失只有一个数，梯度怎样指出方向
 
-不同 tokenizer 把同一段文本切成不同数量的 token，直接比较 nats/token 容易混淆。
+对单个位置，设 z 是 logits、p=softmax(z)、真实 token 是 y：
+
+```text
+∂(−ln p_y)/∂z_i = p_i − 1[i = y]
+用上例 p=[0.5793,0.2131,0.1293,0.0784]，y=t:
+梯度 = [−0.4207, +0.2131, +0.1293, +0.0784]
+```
+
+读法是：真实 token 的梯度为负，梯度下降会抬高它的 logit；其余候选梯度为正，会被压低；这些分量之和为 0，正好对应"把概率从别处搬到正确位置"。**所以损失虽然只是一个数，梯度却对每个候选都给出了方向和大小。**
+
+### 6. Bits Per Byte：换一个分母比较
+
+先看一个会犯的错。你训了一个模型，验证集 loss 是 0.75 nats/token；朋友训的模型 loss 是 1.50。能不能说你的模型更好？
+
+不能。如果你的 tokenizer 把同一段文本切成 4 个 token，朋友的切成 2 个，那么对**同一段文本**、**同一个整段概率**，你的模型只是把同样的损失摊到了更多 token 上，平均值自然更低。nats/token 的分母随 tokenizer 变化，不同模型之间不能直接比。
+
+BPB 换一个不随 tokenizer 变的分母——原始文本的字节数：
 
 ```text
 BPB = L_CE × T / B / ln(2)
 T：计分 token 数；B：对应原始文本的 byte 数
 ```
 
+<div class="l3-figure-scroll"><svg viewBox="0 0 520 226" role="img" aria-label="BPB 归一化示意：同一段 10 字节文本被切成 4 个或 2 个 token，平均 token 损失不同，但按字节归一后相同" style="width:100%;max-width:520px"><text x="260" y="18" fill="var(--ink)" font-size="12.5" text-anchor="middle" font-weight="600">同一段 10 字节文本，两种分词粒度</text><text x="112" y="58" fill="var(--muted)" font-size="11" text-anchor="end">字节</text><rect x="120" y="40" width="28" height="26" rx="3" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><text x="134" y="58" fill="var(--ink)" font-size="10.5" text-anchor="middle">A</text><rect x="150" y="40" width="28" height="26" rx="3" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><text x="164" y="58" fill="var(--ink)" font-size="10.5" text-anchor="middle">·</text><rect x="180" y="40" width="28" height="26" rx="3" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><text x="194" y="58" fill="var(--ink)" font-size="10.5" text-anchor="middle">t</text><rect x="210" y="40" width="28" height="26" rx="3" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><text x="224" y="58" fill="var(--ink)" font-size="10.5" text-anchor="middle">e</text><rect x="240" y="40" width="28" height="26" rx="3" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><text x="254" y="58" fill="var(--ink)" font-size="10.5" text-anchor="middle">d</text><rect x="270" y="40" width="28" height="26" rx="3" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><text x="284" y="58" fill="var(--ink)" font-size="10.5" text-anchor="middle">d</text><rect x="300" y="40" width="28" height="26" rx="3" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><text x="314" y="58" fill="var(--ink)" font-size="10.5" text-anchor="middle">y</text><rect x="330" y="40" width="28" height="26" rx="3" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><text x="344" y="58" fill="var(--ink)" font-size="10.5" text-anchor="middle">·</text><rect x="360" y="40" width="28" height="26" rx="3" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><text x="374" y="58" fill="var(--ink)" font-size="10.5" text-anchor="middle">b</text><rect x="390" y="40" width="28" height="26" rx="3" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><text x="404" y="58" fill="var(--ink)" font-size="10.5" text-anchor="middle">e</text><text x="112" y="94" fill="var(--muted)" font-size="11" text-anchor="end">4 token</text><rect x="120" y="78" width="58" height="24" rx="4" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="149" y="94" fill="var(--ink)" font-size="10.5" text-anchor="middle">A</text><rect x="180" y="78" width="88" height="24" rx="4" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="224" y="94" fill="var(--ink)" font-size="10.5" text-anchor="middle">ted</text><rect x="270" y="78" width="88" height="24" rx="4" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="314" y="94" fill="var(--ink)" font-size="10.5" text-anchor="middle">dy</text><rect x="360" y="78" width="58" height="24" rx="4" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="389" y="94" fill="var(--ink)" font-size="10.5" text-anchor="middle">be</text><text x="112" y="128" fill="var(--muted)" font-size="11" text-anchor="end">2 token</text><rect x="120" y="112" width="148" height="24" rx="4" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="194" y="128" fill="var(--ink)" font-size="10.5" text-anchor="middle">A ted</text><rect x="270" y="112" width="148" height="24" rx="4" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="344" y="128" fill="var(--ink)" font-size="10.5" text-anchor="middle">dy be</text><text x="20" y="162" fill="var(--muted)" font-size="10.5">细分词：平均 2.9957 / 4 = 0.7489 nats/token</text><text x="20" y="182" fill="var(--muted)" font-size="10.5">粗分词：平均 2.9957 / 2 = 1.4979 nats/token</text><text x="260" y="212" fill="var(--accent)" font-size="11" text-anchor="middle" font-weight="600">除以同样的 10 bytes 与 ln2 → 两者都是 0.4322 bits/byte</text></svg></div>
+<p class="l3-figure-caption">示意图（教学重绘）：同一段文本、两种分词粒度，按字节归一后可比</p>
+
 若上例覆盖 10 bytes：`BPB≈0.7489×4/10/ln2≈0.4322 bits/byte`。
 
 若另一个 tokenizer 用 2 个 token 表示同样文本，且整段负对数似然恰好也是 2.9957：它的平均 token 损失是 1.4979，但 BPB 仍约 0.4322。这里特意固定整段似然，只展示归一化差异。
 
-**边界：** BPB 统一计量单位，不让模型分布、语料预处理、UTF-8 字节口径或评测边界自动相同。它也不是“每个 token 真正占多少存储位”的直接实测。
 
-### 6. 什么时候算哪些位置？
+交互图解「实验：换一个分母，结论会不会变？」见[对应章节源文档](../../content/collections/cme295/l3-pretraining.md)，构建网站后可在该章节操作。
+
+
+**为什么除以 ln 2：** 交叉熵的单位是 nats（自然对数）。换成以 2 为底的对数再除以 ln2 就得到 bits，所以 BPB 可以读成"平均用多少 bit 表示这段文本的每个字节"。这是一个与压缩相关的量，不是模型文件大小。
+
+**边界：** BPB 统一计量单位，不让模型分布、语料预处理、UTF-8 字节口径或评测边界自动相同。它也不是"每个 token 真正占多少存储位"的直接实测。
+
+### 7. 什么时候算哪些位置？
 
 padding 等位置通常不参与训练目标，平均分母是有效计分数。文档边界、BOS/EOS 和跨文档注意力是否隔离，取决于训练设置。
 
-下一节会讨论语料怎样拼接或装箱；SFT 则进一步规定回答部分的 loss mask，详见 [SFT](../../content/collections/cme295/l3-sft.md)。
+下一节会讨论语料怎样拼接或装箱、跨文档注意力是否隔离；SFT 则进一步规定回答部分的 loss mask，详见 [SFT](../../content/collections/cme295/l3-sft.md)。
 
 ### 理解检查
 
 <details><summary>把整句放进训练输入，是不是每个位置都能看到未来？</summary><p>不是。因果掩码限制每个位置的可见范围，目标通过错开一位构造。并行的是不同位置的计算，不是取消因果条件。</p></details>
 <details><summary>为什么模型 A 的 CE/token 更低，不一定更会压缩同一文本？</summary><p>tokenizer 的粒度不同会改变分母。应控制数据与评分口径，再看整段负对数似然或按字节归一化指标。</p></details>
+<details><summary>损失只是一个数，为什么能让不同候选朝不同方向更新？</summary><p>因为反向传播给出的是对每个 logit 的偏导 p−onehot：正确 token 被抬高，其余按各自概率被压低。标量损失与逐项梯度并不矛盾。</p></details>
+<details><summary>Teacher forcing 的代价是什么？</summary><p>训练永远看到正确前缀，推理看到的是模型自己生成的前缀。这个分布差异是 exposure bias 相关讨论的起点，采样式训练只是缓解手段之一。</p></details>
 
-来源：PDF 第 8–22 页；第 21、22 页公式已视觉核对。概率、字节与分词对比为教学构造，不是真实模型测量。
+来源：PDF 第 8–22 页；第 21、22 页公式已视觉核对。softmax、概率、梯度、字节与分词对比为教学构造，不是真实模型测量。
 
 
 ## 数据、Mid-training 与长上下文
@@ -172,32 +270,53 @@ PDF 第 23–40 页。下一词损失只告诉模型匹配训练分布；如果�
 
 课件列举网页、知识文本、代码、数学和科学数据，强调筛选与配比是实际训练的重要工作。
 
-<div class="flow"><span class="chip">原始网页／代码／文档</span><span class="arrow">→ 清洗、去重、质量筛选 →</span><span class="chip">按来源与任务混合</span><span class="arrow">→ 分词、打包 →</span><span class="chip">训练与独立评估</span></div>
+<div class="l3-figure-scroll"><svg viewBox="0 0 520 160" role="img" aria-label="数据流水线示意：原始来源、清洗筛选、混合分词、训练与评估四步，每一步各有对应风险" style="width:100%;max-width:520px"><text x="260" y="18" fill="var(--ink)" font-size="12.5" text-anchor="middle" font-weight="600">数据流程：每一步都会改变最终分布</text><rect x="20" y="44" width="110" height="58" rx="6" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="75" y="63" fill="var(--ink)" font-size="10.5" text-anchor="middle" font-weight="600">原始来源</text><text x="75" y="79" fill="var(--muted)" font-size="9" text-anchor="middle">网页、代码</text><text x="75" y="93" fill="var(--muted)" font-size="9" text-anchor="middle">数学、文档</text><rect x="148" y="44" width="110" height="58" rx="6" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="203" y="63" fill="var(--ink)" font-size="10.5" text-anchor="middle" font-weight="600">清洗筛选</text><text x="203" y="79" fill="var(--muted)" font-size="9" text-anchor="middle">去重、质量</text><text x="203" y="93" fill="var(--muted)" font-size="9" text-anchor="middle">权利与隐私</text><rect x="276" y="44" width="110" height="58" rx="6" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="331" y="63" fill="var(--ink)" font-size="10.5" text-anchor="middle" font-weight="600">混合分词</text><text x="331" y="79" fill="var(--muted)" font-size="9" text-anchor="middle">按 token 配比</text><text x="331" y="93" fill="var(--muted)" font-size="9" text-anchor="middle">分词、装箱</text><rect x="404" y="44" width="110" height="58" rx="6" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="459" y="63" fill="var(--ink)" font-size="10.5" text-anchor="middle" font-weight="600">训练与评估</text><text x="459" y="79" fill="var(--muted)" font-size="9" text-anchor="middle">训练</text><text x="459" y="93" fill="var(--muted)" font-size="9" text-anchor="middle">独立验证集</text><path d="M130 73H144" stroke="var(--diagram-arrow)" stroke-width="1.6"/><path d="M140 69L148 73L140 77" fill="none" stroke="var(--diagram-arrow)" stroke-width="1.6"/><path d="M258 73H272" stroke="var(--diagram-arrow)" stroke-width="1.6"/><path d="M268 69L276 73L268 77" fill="none" stroke="var(--diagram-arrow)" stroke-width="1.6"/><path d="M386 73H400" stroke="var(--diagram-arrow)" stroke-width="1.6"/><path d="M396 69L404 73L396 77" fill="none" stroke="var(--diagram-arrow)" stroke-width="1.6"/><text x="75" y="122" fill="var(--faint)" font-size="9.5" text-anchor="middle">来源偏差</text><text x="203" y="122" fill="var(--faint)" font-size="9.5" text-anchor="middle">重复、污染、缺语言</text><text x="331" y="122" fill="var(--faint)" font-size="9.5" text-anchor="middle">配比与分母不清</text><text x="459" y="122" fill="var(--faint)" font-size="9.5" text-anchor="middle">评测污染</text><text x="260" y="148" fill="var(--muted)" font-size="10.5" text-anchor="middle">下一词损失只会忠实反映这些选择，不会替你发现它们。</text></svg></div>
+<p class="l3-figure-caption">示意图（教学重绘）：四个阶段各自可能悄悄改变数据分布</p>
+
+这里要区分两类工作。它们都改变最终模型，但出错的位置和需要的技能不同：
+
+| 类别 | 决定什么 | 典型错误 |
+| --- | --- | --- |
+| 数据工程 | 抓取、清洗、去重、格式统一、分词、装箱 | 实现有 bug、边界处理错 |
+| 数据决策 | 选哪些来源、各占多少、看几轮、保留哪些能力 | 分布偏差、覆盖缺口 |
+
+下一词损失对两者都忠实反映，也都不会替你发现问题。损失下降只说明模型更会拟合你给的数据。
 
 过滤、数据权利、敏感信息处理与污染控制是数据流程问题。本站不把互联网内容多视为可以随意收集或发布的许可。
 
 ### 2. 混合比例怎样影响训练？
 
-假设总训练预算 100 万 token，教学比例设为网页50%、代码30%、数学20%：分别是50万、30万、20万。这里按 token，不是按文件数。
+假设总训练预算 100 万 token，教学比例设为网页 50%、代码 30%、数学 20%：分别是 50 万、30 万、20 万。这里按 token，不是按文件数。
 
-若代码文档平均长度是网页的两倍，“30% 文件来自代码”并不等于“30% token 来自代码”。混合比例必须写清分母。
+若代码文档平均长度是网页的两倍，"30% 文件来自代码"并不等于"30% token 来自代码"。
+
+<div class="l3-figure-scroll"><svg viewBox="0 0 520 166" role="img" aria-label="配比示意：按文件数是网页七成、代码三成，按 token 数变成五成四与四成六" style="width:100%;max-width:520px"><text x="260" y="18" fill="var(--ink)" font-size="12.5" text-anchor="middle" font-weight="600">同一个配比，换一个分母就变了</text><text x="112" y="63" fill="var(--muted)" font-size="11" text-anchor="end">按文件数</text><rect x="120" y="44" width="360" height="30" rx="4" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><rect x="120" y="44" width="252" height="30" rx="4" fill="var(--soft)" stroke="var(--diagram-line)"/><rect x="372" y="44" width="108" height="30" rx="4" fill="var(--accent)" stroke="var(--accent)"/><text x="246" y="64" fill="var(--ink)" font-size="10.5" text-anchor="middle">网页 70%</text><text x="426" y="64" fill="var(--on-accent)" font-size="10.5" text-anchor="middle">代码 30%</text><text x="112" y="115" fill="var(--muted)" font-size="11" text-anchor="end">按 token 数</text><rect x="120" y="96" width="360" height="30" rx="4" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><rect x="120" y="96" width="193.8461538461538" height="30" rx="4" fill="var(--soft)" stroke="var(--diagram-line)"/><rect x="313.8461538461538" y="96" width="166.1538461538462" height="30" rx="4" fill="var(--accent)" stroke="var(--accent)"/><text x="216.9230769230769" y="116" fill="var(--ink)" font-size="10.5" text-anchor="middle">网页 53.8%</text><text x="396.9230769230769" y="116" fill="var(--on-accent)" font-size="10.5" text-anchor="middle">代码 46.2%</text><text x="260" y="152" fill="var(--muted)" font-size="10.5" text-anchor="middle">代码文档平均长度是网页的 2 倍：文件数的 30% 变成 token 数的 46.2%</text></svg></div>
+<p class="l3-figure-caption">示意图（教学重绘）：同一个 70/30，按文件数与按 token 数得到不同配比</p>
+
+
+交互图解「实验：“代码占 30%”是按什么算的？」见[对应章节源文档](../../content/collections/cme295/l3-data.md)，构建网站后可在该章节操作。
+
+
+**四个不同的分母。** 文件数、字节数、token 数、epoch 数是四个互不相同的量。写"代码占 30%"而不写分母，别人无法复现你的数据；写成"代码占 30% token"才有确定含义。
 
 课件提到 RegMix：用不同配比训练小模型，再依据结果预测较好的大规模混合方案；DataComp-LM 尝试控制架构变量来比较训练数据。它们说明需要实验，不提供一套适合所有模型的固定比例。
 
 ### 3. 重复数据是否永远没用？
 
-课件引用数据受限研究，指出有限重复可能仍有价值。应把它理解为研究设定下的结果，**不是“所有语料重复四遍一定最好”**。
+课件引用数据受限研究，指出有限重复可能仍有价值。应把它理解为研究设定下的结果，**不是"所有语料重复四遍一定最好"**。
 
 - 高质量资料重复几次可能继续提供训练信号。
 - 相同数据反复看不等于新增独立知识，也可能过拟合。
 - 验证集必须独立，不能把重复训练材料拿来证明泛化。
 - 处理 token 总数、独立 token 量、epoch 数是不同指标。
 
+举个数值感受：10 亿 token 的语料训练 4 个 epoch，处理量是 40 亿 token，但独立 token 仍是 10 亿。若另一个方案用 40 亿不重复 token，两者处理量相同，模型看到的信息量不同。
+
 ### 4. Mid-training 是什么？
 
 **定义：** 在大规模预训练之后，用更针对目标能力的数据继续训练的一种阶段划分。课件用它介绍高质量数学、代码和长上下文能力的加强，常仍采用下一 token 目标。
 
-它没有全行业统一精确定义。不要把“mid-training 数据一定全部无指令”“所有模型一定有独立中期阶段”当成必要条件。
+它没有全行业统一精确定义。不要把"mid-training 数据一定全部无指令""所有模型一定有独立中期阶段"当成必要条件。
 
 | 阶段 | 重点 | 教学例子 |
 | --- | --- | --- |
@@ -205,25 +324,39 @@ PDF 第 23–40 页。下一词损失只告诉模型匹配训练分布；如果�
 | Mid-training | 强化某类能力或长度 | 长代码修改、数学资料 |
 | SFT | 模仿期望输入输出行为 | 给用户问题输出指定回答 |
 
+判断一个阶段属于哪一类，看它改了什么（数据分布、目标函数、还是监督位置），而不是看名字。
+
 ### 5. 长上下文为什么还要训练？
 
 第二讲说 RoPE 可以为新位置计算角度，但模型在短序列训练时没见过所有长距离模式。**公式能算出 ≠ 模型会可靠使用。**
 
 课件介绍 RoPE 扩展（例如 YaRN）与课程式长度训练：4K→32K→128K→1M。这是方法与量级示意，不代表每个模型固定按这些长度训练。
 
-YaRN 等方法会调整位置频率或尺度规则并配合适当训练。它们有具体设计细节，不能缩成“把所有角度随意除一个数就完全等价”。推理需要使用与训练/适配一致的位置设置。
+YaRN 等方法会调整位置频率或尺度规则并配合适当训练。它们有具体设计细节，不能缩成"把所有角度随意除一个数就完全等价"。推理需要使用与训练/适配一致的位置设置。
 
-### 6. “长”本身不是有效监督
+**课程式训练为什么有用：** 直接把长度从 4K 跳到 1M，模型要在大量从未见过的相对距离上同时学习，收敛困难；分段放大让每一档都有足够的样本覆盖。
+
+### 6. "长"本身不是有效监督
 
 一个长文件如果末尾句子不依赖开头事实，未必教会长距离检索。
 
-**教学样本：** 第一段明确“Polar 的洗护标签允许烘干”，在长文后部提出“哪只玩偶能烘干？”；加入可区分的其他标签，并验证答案必须利用前面的事实。
+<div class="l3-figure-scroll"><svg viewBox="0 0 520 196" role="img" aria-label="长距离监督示意：上行末尾问题依赖开头事实，下行问题与开头无关，只有长度没有信号" style="width:100%;max-width:520px"><text x="260" y="18" fill="var(--ink)" font-size="12.5" text-anchor="middle" font-weight="600">长度不是监督：末尾的问题必须真的依赖开头</text><text x="14" y="52" fill="var(--accent)" font-size="10.5" font-weight="600">有效</text><text x="14" y="66" fill="var(--muted)" font-size="9.5">依赖开头</text><rect x="110" y="40" width="116" height="32" rx="4" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="168" y="61" fill="var(--ink)" font-size="9.5" text-anchor="middle">Polar 可烘干</text><rect x="226" y="40" width="180" height="32" rx="4" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><text x="316" y="61" fill="var(--muted)" font-size="9.5" text-anchor="middle">……大量无关段落……</text><rect x="406" y="40" width="94" height="32" rx="4" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="453" y="61" fill="var(--ink)" font-size="9.5" text-anchor="middle">哪只可烘干？</text><path d="M168 72V84H453V78" fill="none" stroke="var(--accent)" stroke-width="1.6"/><path d="M449 86L453 76L457 86" fill="none" stroke="var(--accent)" stroke-width="1.6"/><text x="305" y="102" fill="var(--muted)" font-size="10" text-anchor="middle">答案必须引用第 1 段，删掉它就答不出</text><text x="14" y="142" fill="var(--muted)" font-size="10.5" font-weight="600">无效</text><text x="14" y="156" fill="var(--muted)" font-size="9.5">只是长</text><rect x="110" y="130" width="116" height="32" rx="4" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="168" y="151" fill="var(--ink)" font-size="9.5" text-anchor="middle">Polar 可烘干</text><rect x="226" y="130" width="180" height="32" rx="4" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><text x="316" y="151" fill="var(--muted)" font-size="9.5" text-anchor="middle">……大量无关段落……</text><rect x="406" y="130" width="94" height="32" rx="4" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="453" y="151" fill="var(--ink)" font-size="9.5" text-anchor="middle">今天天气如何？</text><text x="305" y="184" fill="var(--muted)" font-size="10" text-anchor="middle">删掉第 1 段答案不变 → 长度没有换来长距离信号</text></svg></div>
+<p class="l3-figure-caption">示意图（教学重绘）：只有末尾问题依赖开头时，长度才提供了监督信号</p>
 
-需要同时控制位置、多跳关系、干扰项和数据真实性，避免只是重复关键词就能猜答案。
+**教学样本：** 第一段明确"Polar 的洗护标签允许烘干"，在长文后部提出"哪只玩偶能烘干？"；加入可区分的其他标签，并验证答案必须利用前面的事实。
+
+需要同时控制位置、多跳关系、干扰项和数据真实性，避免只是重复关键词就能猜答案。常见的做法是构造必须跨距离才能回答的样本，并把它和"看起来很长但答案局部可得"的样本区分开。
 
 #### 计算为何更贵？
 
-如果纯全注意力长度由4096增加到32768，为8倍长度，分数连接数量变成64倍。由4096到131072是32倍长度，连接数约1024倍。
+注意力分数连接数随长度平方增长。以 4096 为基准：
+
+| 上下文长度 | 相对 4K | 注意力分数连接数（相对） |
+| --- | --- | --- |
+| 4,096 | 1× | 1× |
+| 32,768 | 8× | 64× |
+| 131,072 | 32× | 1,024× |
+| 1,048,576 | 256× | 65,536× |
 
 这只比较注意力连接数量，不是实际端到端训练费用必然同比增长；内存算法、稀疏模式、并行与其他算子会影响结果。
 
@@ -236,9 +369,11 @@ YaRN 等方法会调整位置频率或尺度规则并配合适当训练。它们
 ### 理解检查
 
 <details><summary>只把 max_context 参数调大就算长上下文训练了吗？</summary><p>不算。还要考虑位置机制、训练数据中真正的长依赖、算力与内存支持，以及任务评测。</p></details>
-<details><summary>为什么所有资料都来自“高质量网站”仍可能不够？</summary><p>还可能缺领域与语言覆盖、存在重复和评测污染，配比也可能不适合目标任务。来源声誉不替代数据层面的检查。</p></details>
+<details><summary>为什么所有资料都来自"高质量网站"仍可能不够？</summary><p>还可能缺领域与语言覆盖、存在重复和评测污染，配比也可能不适合目标任务。来源声誉不替代数据层面的检查。</p></details>
+<details><summary>"代码占 30%"这句话缺了什么？</summary><p>缺分母。按文件数、按字节、按 token 得到的是不同的训练集；文档平均长度不同时，30% 的文件可能是 46% 甚至 63% 的 token。</p></details>
+<details><summary>一篇文章很长，是否就等于一条好的长上下文训练样本？</summary><p>不等于。若末尾答案不依赖远处内容，这条样本只是在增加长度，没有提供长距离依赖的监督信号。</p></details>
 
-来源：PDF 第 23–40 页及字幕；数据配比与长度平方计算为教学补充。课件具体产品名称与训练规模按原资料快照理解。
+来源：PDF 第 23–40 页及字幕；数据配比、epoch 与长度平方计算为教学补充。课件具体产品名称与训练规模按原资料快照理解。
 
 
 ## SFT：教模型怎样回答，损失算在哪里？
@@ -247,15 +382,15 @@ YaRN 等方法会调整位置频率或尺度规则并配合适当训练。它们
 
 SFT = Supervised Fine-Tuning，PDF 第 41–52 页。
 
-**定义：** 给模型示范“输入是什么、期望输出是什么”，通过监督训练更新权重，使其更符合目标行为。使用指令与回答数据进行 SFT，常称为 instruction tuning。
+**定义：** 给模型示范"输入是什么、期望输出是什么"，通过监督训练更新权重，使其更符合目标行为。使用指令与回答数据进行 SFT，常称为 instruction tuning。
 
 **为什么需要：** 预训练擅长延续文本分布，但用户通常希望模型直接遵守请求、回答问题，而不是继续写一篇相邻主题文章。
 
-例子：输入“用一句话解释什么是梯度”，目标是简洁解释；不是只添加更多带“梯度”这个词的百科段落。
+例子：输入"用一句话解释什么是梯度"，目标是简洁解释；不是只添加更多带"梯度"这个词的百科段落。
 
 ### 2. 与预训练的共同点和不同点
 
-共同点是仍常使用 teacher forcing 与下一 token 交叉熵。不同点是条件与计分位置：
+共同点是仍常使用 teacher forcing 与下一 token [交叉熵](../../content/collections/cme295/basics.md#part-8)。不同点是条件与计分位置：
 
 ```text
 L_SFT = −(1/T_answer) Σₜ ln Pθ(yₜ | x, y_<t)
@@ -264,9 +399,14 @@ x：完整提示；y：期望回答
 
 通常把提示与回答串接送入网络，**对回答位置的目标项计分**。课件这里讨论的是 response-only loss；其他工程配方也可能对不同角色或部分提示计分，需说明自己的约定。
 
+<div class="l3-figure-scroll"><svg viewBox="0 0 520 178" role="img" aria-label="SFT 序列拼接示意：前三个提示 token 的 loss mask 为 0，后三个回答 token 为 1，只有回答位置产生损失项" style="width:100%;max-width:520px"><text x="260" y="16" fill="var(--ink)" font-size="12.5" text-anchor="middle" font-weight="600">提示与回答拼成一条序列，只有回答位置计分</text><rect x="20" y="44" width="232" height="6" rx="3" fill="var(--diagram-line)" stroke="var(--diagram-line)"/><rect x="260" y="44" width="232" height="6" rx="3" fill="var(--accent)" stroke="var(--accent)"/><text x="136" y="38" fill="var(--muted)" font-size="10" text-anchor="middle">提示：loss mask = 0</text><text x="376" y="38" fill="var(--accent)" font-size="10" text-anchor="middle">回答：loss mask = 1</text><rect x="20" y="56" width="72" height="32" rx="6" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="56" y="77" fill="var(--ink)" font-size="10.5" text-anchor="middle">解释</text><rect x="100" y="56" width="72" height="32" rx="6" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="136" y="77" fill="var(--ink)" font-size="10.5" text-anchor="middle">熊</text><rect x="180" y="56" width="72" height="32" rx="6" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="216" y="77" fill="var(--ink)" font-size="10.5" text-anchor="middle">的年龄</text><rect x="260" y="56" width="72" height="32" rx="6" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="296" y="77" fill="var(--ink)" font-size="10.5" text-anchor="middle">5</text><rect x="340" y="56" width="72" height="32" rx="6" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="376" y="77" fill="var(--ink)" font-size="10.5" text-anchor="middle">岁</text><rect x="420" y="56" width="72" height="32" rx="6" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="456" y="77" fill="var(--ink)" font-size="10.5" text-anchor="middle">[EOS]</text><path d="M256 40V136" stroke="var(--line)" stroke-width="1.2" stroke-dasharray="4 4"/><text x="56" y="108" fill="var(--faint)" font-size="10.5" text-anchor="middle">0</text><text x="136" y="108" fill="var(--faint)" font-size="10.5" text-anchor="middle">0</text><text x="216" y="108" fill="var(--faint)" font-size="10.5" text-anchor="middle">0</text><text x="296" y="108" fill="var(--accent)" font-size="10.5" text-anchor="middle" font-weight="600">1</text><text x="376" y="108" fill="var(--accent)" font-size="10.5" text-anchor="middle" font-weight="600">1</text><text x="456" y="108" fill="var(--accent)" font-size="10.5" text-anchor="middle" font-weight="600">1</text><text x="20" y="126" fill="var(--muted)" font-size="9.5">loss mask</text><text x="56" y="150" fill="var(--faint)" font-size="10.5" text-anchor="middle">—</text><text x="136" y="150" fill="var(--faint)" font-size="10.5" text-anchor="middle">—</text><text x="216" y="150" fill="var(--faint)" font-size="10.5" text-anchor="middle">—</text><text x="296" y="150" fill="var(--accent)" font-size="10.5" text-anchor="middle">−ln p</text><text x="376" y="150" fill="var(--accent)" font-size="10.5" text-anchor="middle">−ln p</text><text x="456" y="150" fill="var(--accent)" font-size="10.5" text-anchor="middle">−ln p</text><text x="260" y="168" fill="var(--muted)" font-size="10" text-anchor="middle">分母是 3 个回答 token，不是 6 个位置</text></svg></div>
+<p class="l3-figure-caption">示意图（教学重绘）：一条序列，两组角色，只有回答位置进入损失</p>
+
+注意这张图里有两件事同时发生：序列是**一条**（提示和回答共用同一次前向），但计分的只有后三个位置。分母 T_answer 取回答 token 数，不是序列长度。
+
 ### 3. 一个连续的教学例子
 
-把提示概念性切成“解释／熊／的年龄”，回答切成“5／岁／[EOS]”。为了只看损失位置，直接给定模型对真实目标的条件概率：
+把提示概念性切成"解释／熊／的年龄"，回答切成"5／岁／[EOS]"。为了只看损失位置，直接给定模型对真实目标的条件概率：
 
 | 目标 token | 概率 | 属于提示还是回答 |
 | --- | --- | --- |
@@ -285,26 +425,52 @@ x：完整提示；y：期望回答
 
 只算回答时：`[−ln0.5−ln0.8−ln0.9]/3≈0.3406`。若六个位置都算，约1.0533。**两个损失的计分集合与分母不同，不能比较谁更小就说哪个模型更强。**
 
-### 4. 两种 mask 要分清
+### 4. 提示不计损失，梯度去哪里？
+
+直觉上容易以为"提示不计分，所以提示不参与学习"。这两件事要分开：
+
+<div class="l3-figure-scroll"><svg viewBox="0 0 520 188" role="img" aria-label="梯度回传示意：回答损失反向经过回答表示，再沿注意力路径回到提示表示" style="width:100%;max-width:520px"><text x="260" y="18" fill="var(--ink)" font-size="12.5" text-anchor="middle" font-weight="600">提示不计损失，但梯度仍能回到提示</text><rect x="20" y="56" width="130" height="54" rx="6" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="85" y="78" fill="var(--ink)" font-size="10.5" text-anchor="middle" font-weight="600">提示表示</text><text x="85" y="94" fill="var(--muted)" font-size="9.5" text-anchor="middle">mask = 0</text><rect x="195" y="56" width="130" height="54" rx="6" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="260" y="78" fill="var(--ink)" font-size="10.5" text-anchor="middle" font-weight="600">回答表示</text><text x="260" y="94" fill="var(--muted)" font-size="9.5" text-anchor="middle">mask = 1</text><rect x="370" y="56" width="130" height="54" rx="6" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="435" y="78" fill="var(--ink)" font-size="10.5" text-anchor="middle" font-weight="600">回答损失 L</text><text x="435" y="94" fill="var(--muted)" font-size="9.5" text-anchor="middle">−ln p 求和</text><path d="M150 83H185" stroke="var(--diagram-arrow)" stroke-width="1.6"/><path d="M187 79L195 83L187 87" fill="none" stroke="var(--diagram-arrow)" stroke-width="1.6"/><path d="M325 83H360" stroke="var(--diagram-arrow)" stroke-width="1.6"/><path d="M362 79L370 83L362 87" fill="none" stroke="var(--diagram-arrow)" stroke-width="1.6"/><path d="M435 110V140H85V116" fill="none" stroke="var(--accent)" stroke-width="1.6" stroke-dasharray="5 4"/><path d="M80 122L85 112L90 122" fill="none" stroke="var(--accent)" stroke-width="1.6"/><text x="260" y="158" fill="var(--accent)" font-size="10" text-anchor="middle">梯度沿注意力路径回传，可更新处理提示的共享参数</text><text x="260" y="178" fill="var(--muted)" font-size="10" text-anchor="middle">“不计损失”不等于“不参与计算”</text></svg></div>
+<p class="l3-figure-caption">示意图（教学重绘）：损失从回答位置反向经过注意力路径回到提示表示</p>
+
+把提示的 loss mask 设为 0，只是把该位置的**目标项**从损失里去掉。回答位置在计算时通过注意力读取提示的表示，所以梯度可以沿这条路径回传，更新处理提示的共享参数。
+
+#### 两种 mask 要分清
 
 | mask | 限制什么 | 提示是否还可被读？ |
 | --- | --- | --- |
 | 因果 attention mask | 每个位置不能看到未来 | 回答可读已给提示 |
 | loss mask | 哪些目标项进入损失 | 不改变注意力可见范围 |
 
-把提示的 loss mask 设为0，不是删除提示，也不是禁止通过提示路径传梯度。回答预测依赖提示的表示，因此反向传播仍可能更新处理提示的共享参数。
-
 **优化器更新的也不只是输出回答那几行参数。** 如果做全参数 SFT，所有参与计算且可训练的权重都可能得到梯度；如果做 LoRA，仅指定的增量参数可训练。
 
-### 5. 什么是高质量 SFT 数据？
+### 5. 提示越长，算力花在哪？
+
+response-only loss 有一个直接后果：前向要处理全部 token，但只有回答位置产生损失项。
+
+
+交互图解「实验：提示越长，算力花在哪？」见[对应章节源文档](../../content/collections/cme295/l3-sft.md)，构建网站后可在该章节操作。
+
+
+这不是说长提示不能训。它意味着：
+
+- 长文档问答式 SFT 样本的算力效率低，**同样的预算能提供的监督信号更少**。
+- 这类任务往往更适合 RAG（把长文档放进推理时的上下文），而把 SFT 用在"回答风格与格式"上。
+- 若确实要训，常见做法是截断提示、提高回答占比，或用打包让一个 batch 里少些 padding。
+
+### 6. 什么是高质量 SFT 数据？
 
 课件列出人工对话、合成指令、数学／代码及安全对齐等类型。数量可从较少样本到大规模指令集，不是越多越好。
 
 要看：回答正确性、事实依据、风格一致性、任务覆盖、提示分布、训练验证隔离、拒答与可回答任务的平衡。
 
-如果大多数样本都以“不能”开头，模型可能学到过度拒答。若只示范超长解释，可能损害需要简短输出的任务。行为异常应先查数据，不要默认再加一阶段训练就能修好。
+如果大多数样本都以"不能"开头，模型可能学到过度拒答。若只示范超长解释，可能损害需要简短输出的任务。行为异常应先查数据，不要默认再加一阶段训练就能修好。
 
-### 6. SFT、提示工程与 RAG 的区别
+**多轮对话要额外标注：** 一条多轮样本里通常有多个 assistant 回合，哪些回合参与监督、工具调用字段怎么处理，都需要在模板里写清楚。把所有回合都计分，可能把中间的错误尝试也当成要模仿的目标。
+
+### 7. SFT、提示工程与 RAG 的区别
+
+<div class="l3-figure-scroll"><svg viewBox="0 0 520 156" role="img" aria-label="对比示意：提示工程与 RAG 改变上下文而权重不变，SFT 改变权重" style="width:100%;max-width:520px"><text x="260" y="18" fill="var(--ink)" font-size="12.5" text-anchor="middle" font-weight="600">三种改法：改上下文，还是改权重？</text><rect x="20" y="38" width="146" height="78" rx="6" fill="var(--card)" stroke="var(--diagram-line)"/><text x="93" y="60" fill="var(--ink)" font-size="10.5" text-anchor="middle" font-weight="600">提示工程</text><text x="93" y="80" fill="var(--muted)" font-size="9.5" text-anchor="middle">系统提示、few-shot</text><text x="93" y="98" fill="var(--muted)" font-size="9.5" text-anchor="middle" font-weight="600">权重不变</text><rect x="186" y="38" width="146" height="78" rx="6" fill="var(--card)" stroke="var(--diagram-line)"/><text x="259" y="60" fill="var(--ink)" font-size="10.5" text-anchor="middle" font-weight="600">RAG</text><text x="259" y="80" fill="var(--muted)" font-size="9.5" text-anchor="middle">检索资料进上下文</text><text x="259" y="98" fill="var(--muted)" font-size="9.5" text-anchor="middle" font-weight="600">权重不变</text><rect x="352" y="38" width="146" height="78" rx="6" fill="var(--soft)" stroke="var(--accent)"/><text x="425" y="60" fill="var(--accent)" font-size="10.5" text-anchor="middle" font-weight="600">SFT</text><text x="425" y="80" fill="var(--muted)" font-size="9.5" text-anchor="middle">示范回答训练</text><text x="425" y="98" fill="var(--accent)" font-size="9.5" text-anchor="middle" font-weight="600">权重改变</text><text x="260" y="142" fill="var(--muted)" font-size="10" text-anchor="middle">改上下文立即生效、可撤销；改权重持久，需要训练与版本管理</text></svg></div>
+<p class="l3-figure-caption">示意图（教学重绘）：前两者只改上下文，SFT 改权重</p>
 
 - 改系统提示：权重不变，改变当前条件。
 - RAG：把检索到的资料送进上下文，权重通常不变。
@@ -317,8 +483,10 @@ x：完整提示；y：期望回答
 
 <details><summary>提示 token 不计损失，是否意味着它的 embedding 永远不更新？</summary><p>不意味着。回答位置可通过注意力依赖提示表示，梯度可能沿这条路径回传。只要该参数可训练，就可能更新。</p></details>
 <details><summary>为什么把全文 CE 和回答 CE 的大小拿来排名不合理？</summary><p>它们在不同目标项和不同分母上取平均；提示本身可能更难或更易。要比较模型，必须固定评分集合与数据。</p></details>
+<details><summary>一条样本提示 2000 token、回答 100 token，意味着什么？</summary><p>前向要处理 2100 个位置，但只有约 4.8% 产生损失项。算力主要花在读提示上，监督信号密度低。</p></details>
+<details><summary>loss mask 设为 0 和 attention mask 屏蔽，效果一样吗？</summary><p>不一样。前者只把该位置的目标项移出损失，信息仍可被后续位置读取；后者直接切断可见性。两者控制的对象不同。</p></details>
 
-来源：PDF 第 42–52 页及对应问答；第 46 页公式已视觉核对。损失掩码实验为教学构造。
+来源：PDF 第 42–52 页及对应问答；第 46 页公式已视觉核对。损失掩码、梯度回传与算力占比为教学构造。
 
 
 ## LoRA：用小矩阵学习权重增量
@@ -445,7 +613,7 @@ x：提示
 
 普通 SFT 如果直接把坏回答放在目标字段，会教模型模仿它。偏好优化把 winner 与 loser 的**关系**放入目标，形式不一样。
 
-不过 SFT 的 softmax 交叉熵本身也会通过归一化压低非目标候选概率。因此“之前完全没有任何负信号”只能是课堂直觉说法，不能当作数学事实。
+不过 SFT 的 [softmax 交叉熵](../../content/collections/cme295/basics.md#part-8)本身也会通过归一化压低非目标候选概率。因此“之前完全没有任何负信号”只能是课堂直觉说法，不能当作数学事实。
 
 ### 6. 偏好数据不能修复所有错误
 

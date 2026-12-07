@@ -60,10 +60,6 @@ The slides use answers at different training stages to show behaviour changing:
 
 The unified teaching task later fixes the conditions: Brown may only be hand-washed, Panda may be machine washed but not tumble dried, and Polar allows both. That makes answers independently verifiable instead of judged by tone.
 
-## Reading notes
-
-The material is organised from the lecture 3 slides and the English transcript, with teaching additions. Model specifications and product examples are as of the slide date. The full mathematical derivation of reinforcement learning is left to lecture 4; this lecture focuses on the training pipeline, intuition and small examples.
-
 ## Four questions to keep asking
 
 - **Where does the data come from?** A fixed corpus, human demonstrations, samples from the current model, or teacher predictions?
