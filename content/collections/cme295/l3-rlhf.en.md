@@ -33,7 +33,7 @@ It can take the hidden representation at some position of a language model and a
 ```text
 σ(z)=1/(1+exp(−z))
 P(y_w ≻ y_l | x)=σ(rφ(x,y_w)−rφ(x,y_l))
-L_RM=−E[ln σ(r_w−r_l)]
+L_RM (reward-model loss)=−E[ln σ(r_w−r_l)]
 ```
 
 **Intuition:** the higher the winner’s score relative to the loser’s, the more the model believes that preference label, and the lower the pairwise negative log-loss.

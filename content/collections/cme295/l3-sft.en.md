@@ -26,7 +26,7 @@ Example: the input is "explain what a gradient is in one sentence" and the targe
 It still uses teacher forcing and next-token [cross-entropy](basics.html#part-8). What changes is the conditioning and the scored positions:
 
 ```text
-L_SFT = −(1/T_answer) Σₜ ln Pθ(yₜ | x, y_<t)
+L_SFT (SFT loss) = −(1/T_answer) Σₜ ln Pθ(yₜ | x, y_<t)
 x: the full prompt; y: the expected answer
 ```
 

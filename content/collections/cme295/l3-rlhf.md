@@ -32,7 +32,7 @@ PDF 第 70–86 页。RLHF = Reinforcement Learning from Human Feedback。经典
 ```text
 σ(z)=1/(1+exp(−z))
 P(y_w ≻ y_l | x)=σ(rφ(x,y_w)−rφ(x,y_l))
-L_RM=−E[ln σ(r_w−r_l)]
+L_RM（奖励模型损失）=−E[ln σ(r_w−r_l)]
 ```
 
 **直觉：** winner 的分数比 loser 越高，模型越相信这个偏好标签，成对负对数损失越低。

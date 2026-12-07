@@ -25,7 +25,7 @@ SFT = Supervised Fine-Tuning，PDF 第 41–52 页。
 共同点是仍常使用 teacher forcing 与下一 token [交叉熵](basics.html#part-8)。不同点是条件与计分位置：
 
 ```text
-L_SFT = −(1/T_answer) Σₜ ln Pθ(yₜ | x, y_<t)
+L_SFT（SFT 损失）= −(1/T_answer) Σₜ ln Pθ(yₜ | x, y_<t)
 x：完整提示；y：期望回答
 ```
 

@@ -27,7 +27,7 @@ PDF 第 87–90 页。经典 RLHF 往往要训练 RM，再进行策略优化，�
 ```text
 m = β [ln(πθ(y_w|x)/π_ref(y_w|x))
        −ln(πθ(y_l|x)/π_ref(y_l|x))]
-L_DPO = −E ln σ(m)
+L_DPO（DPO 损失）= −E ln σ(m)
 ```
 
 课件把 `β ln(πθ/π_ref)` 解释为一种隐式奖励形式，因此成对结构与 Bradley–Terry 相似。

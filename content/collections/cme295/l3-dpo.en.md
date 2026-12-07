@@ -28,7 +28,7 @@ PDF pages 87–90. Classic RLHF often trains an RM and then optimises a policy, 
 ```text
 m = β [ln(πθ(y_w|x)/π_ref(y_w|x))
        −ln(πθ(y_l|x)/π_ref(y_l|x))]
-L_DPO = −E ln σ(m)
+L_DPO (DPO loss) = −E ln σ(m)
 ```
 
 The slides read `β ln(πθ/π_ref)` as a kind of implicit reward, which is why the pairwise structure matches Bradley–Terry.
