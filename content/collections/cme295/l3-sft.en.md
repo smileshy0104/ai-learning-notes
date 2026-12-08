@@ -15,11 +15,13 @@ tags: [SFT, Instruction tuning, Loss mask]
 
 SFT = Supervised Fine-Tuning, PDF pages 41–52.
 
+First, a scene. You have a pretrained model; you ask it "explain what a gradient is in one sentence", and it continues into an encyclopaedic paragraph that contains the word "gradient" — that is what it learned to do: keep writing from where the text left off. But you want a one-sentence explanation.
+
+How? Prepare a few hundred samples of the form "(question → one-sentence answer)" and let the model learn from them. That is SFT.
+
 **Definition:** show the model "here is the input, here is the expected output" and update the weights under supervision so the behaviour matches. Using instruction–answer data for SFT is often called instruction tuning.
 
-**Why it is needed:** pretraining is good at continuing a text distribution, but users usually want the model to follow a request and answer it, rather than to write another article on a nearby topic.
-
-Example: the input is "explain what a gradient is in one sentence" and the target is a short explanation — not more encyclopaedic paragraphs that merely contain the word "gradient".
+**Why it is needed:** pretraining is good at continuing a text distribution, but users usually want the model to follow a request and answer it.
 
 ## 2. What SFT shares with pretraining, and where it differs
 
@@ -27,8 +29,10 @@ It still uses teacher forcing and next-token [cross-entropy](basics.html#part-8)
 
 ```text
 L_SFT (SFT loss) = −(1/T_answer) Σₜ ln Pθ(yₜ | x, y_<t)
-x: the full prompt; y: the expected answer
+x: the full prompt; y: the expected answer; y_<t: the part of the answer already written before token t
 ```
+
+Reading: for every position in the answer, take "the probability of the next answer word given the prompt plus the answer written so far", apply −ln, then average over the answer positions — the denominator is the answer length T_answer, not the whole sequence length.
 
 The prompt and answer are usually concatenated into one sequence, and **only the answer positions are scored**. The lecture discusses this response-only loss; other engineering recipes may also score some prompt or role tokens, and each has to state its own convention.
 
@@ -39,7 +43,7 @@ Two things happen at once in this picture: the sequence is **one** sequence (pro
 
 ## 3. A worked teaching example
 
-Split the prompt notionally into "explain / bear / 's age" and the answer into "5 / years / [EOS]". To isolate the scoring question, assume these conditional probabilities for the real targets:
+Take the sequence in the figure above and suppose the model assigns these probabilities to the real tokens at the six positions:
 
 | Target token | Probability | Prompt or answer |
 | --- | --- | --- |
@@ -54,7 +58,7 @@ These are artificial tokens and probabilities, not real tokenizer output; the pr
 
 <!-- lab:l3-loss-mask -->
 
-Answer-only: `[−ln0.5−ln0.8−ln0.9]/3≈0.3406`. Scoring all six positions gives about 1.0533. **The two losses average over different target sets with different denominators, so the smaller number does not mean the better model.**
+Look at the last three rows only (the answer): `[−ln0.5−ln0.8−ln0.9]/3≈0.3406`. Scoring all six rows gives about 1.0533. **The two losses average over different target sets with different denominators, so the smaller number does not mean the better model.**
 
 ## 4. The prompt is not scored — where do the gradients go?
 
@@ -94,7 +98,7 @@ What to check: answer correctness, factual grounding, style consistency, task co
 
 If most samples begin with "I cannot", the model may learn to over-refuse. If every demonstration is a very long explanation, tasks that need short answers may suffer. When behaviour looks wrong, inspect the data first rather than assuming another training stage will fix it.
 
-**Multi-turn data needs extra labelling:** a multi-turn sample usually contains several assistant turns, and which of them are supervised, plus how tool-call fields are handled, has to be written into the template. Scoring every turn can turn intermediate wrong attempts into targets to imitate.
+One more detail that is easy to miss. **Multi-turn data needs extra labelling:** a multi-turn sample usually contains several assistant turns, and which of them are supervised, plus how tool-call fields are handled, has to be written into the template. Scoring every turn can turn intermediate wrong attempts into targets to imitate.
 
 ## 7. How SFT differs from prompting and RAG
 
