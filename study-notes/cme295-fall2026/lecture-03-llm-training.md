@@ -510,60 +510,110 @@ SFT = Supervised Fine-Tuning（监督微调），PDF 第 41–52 页。
 
 ### 2. 与预训练的共同点和不同点
 
-共同点是仍常使用 teacher forcing 与下一 token [交叉熵](../../content/collections/cme295/basics.md#part-8)。不同点是条件与计分位置：
+先看数据长什么样。预训练的数据是一段文本；SFT（监督微调）的数据是成对的：
 
 ```text
-L_SFT（SFT 损失）= −(1/T_answer) Σₜ ln Pθ(yₜ | x, y_<t)
-x：完整提示；y：期望回答；y_<t：回答里第 t 个词之前已写的部分
+预训练：[BOS] A teddy bear [EOS]
+SFT：   （提示 x，回答 y）=（"用一句话解释什么是梯度"，"梯度是……"）
 ```
 
-读法：对回答里的每个位置，算"给定提示 + 回答已写部分时，下一个回答词的概率"，取负对数，再对回答位置取平均——分母是回答长度 T_answer，不是整条序列长度。
+训练时把 x 和 y 拼成一条序列送进网络。公式上的差别，都从这个数据形态来。把两个公式并排放：
 
-通常把提示与回答串接送入网络，**对回答位置的目标项计分**。课件这里讨论的是 response-only loss；其他工程配方也可能对不同角色或部分提示计分，需说明自己的约定。
+```text
+预训练：L_CE（交叉熵损失） = −(1/T)        Σₜ ln Pθ(xₜ | x_<t)
+SFT：   L_SFT（SFT 损失） = −(1/T_answer) Σₜ ln Pθ(yₜ | x, y_<t)
+                              ↑                    ↑      ↑
+                        分母只数回答         条件多了提示  只对回答位置求和
+```
+
+共同点没变：teacher forcing、下一 token [交叉熵](../../content/collections/cme295/basics.md#part-8)、整条序列一次前向。变了三处，全在"哪些位置算、以什么为条件、分母是什么"。逐项看：
+
+- **条件多了 x。** 预测回答里的每个词时，模型不仅看回答已写部分 y_<t，还看完整提示 x——所以回答是在"读了问题之后"写的。
+- **只对回答位置求和。** 提示位置的目标项不进损失。
+- **分母是 T_answer。** 回答有多少个 token 就除以几，不是整条序列长度。
 
 <div class="l3-figure-scroll"><svg viewBox="0 0 520 178" role="img" aria-label="SFT（监督微调） 序列拼接示意：前三个提示 token 的 loss mask 为 0，后三个回答 token 为 1，只有回答位置产生损失项" style="width:100%;max-width:520px"><text x="260" y="16" fill="var(--ink)" font-size="12.5" text-anchor="middle" font-weight="600">提示与回答拼成一条序列，只有回答位置计分</text><rect x="20" y="44" width="232" height="6" rx="3" fill="var(--diagram-line)" stroke="var(--diagram-line)"/><rect x="260" y="44" width="232" height="6" rx="3" fill="var(--accent)" stroke="var(--accent)"/><text x="136" y="38" fill="var(--muted)" font-size="10" text-anchor="middle">提示：loss mask = 0</text><text x="376" y="38" fill="var(--accent)" font-size="10" text-anchor="middle">回答：loss mask = 1</text><rect x="20" y="56" width="72" height="32" rx="6" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="56" y="77" fill="var(--ink)" font-size="10.5" text-anchor="middle">解释</text><rect x="100" y="56" width="72" height="32" rx="6" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="136" y="77" fill="var(--ink)" font-size="10.5" text-anchor="middle">熊</text><rect x="180" y="56" width="72" height="32" rx="6" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="216" y="77" fill="var(--ink)" font-size="10.5" text-anchor="middle">的年龄</text><rect x="260" y="56" width="72" height="32" rx="6" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="296" y="77" fill="var(--ink)" font-size="10.5" text-anchor="middle">5</text><rect x="340" y="56" width="72" height="32" rx="6" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="376" y="77" fill="var(--ink)" font-size="10.5" text-anchor="middle">岁</text><rect x="420" y="56" width="72" height="32" rx="6" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="456" y="77" fill="var(--ink)" font-size="10.5" text-anchor="middle">[EOS]</text><path d="M256 40V136" stroke="var(--line)" stroke-width="1.2" stroke-dasharray="4 4"/><text x="56" y="108" fill="var(--faint)" font-size="10.5" text-anchor="middle">0</text><text x="136" y="108" fill="var(--faint)" font-size="10.5" text-anchor="middle">0</text><text x="216" y="108" fill="var(--faint)" font-size="10.5" text-anchor="middle">0</text><text x="296" y="108" fill="var(--accent)" font-size="10.5" text-anchor="middle" font-weight="600">1</text><text x="376" y="108" fill="var(--accent)" font-size="10.5" text-anchor="middle" font-weight="600">1</text><text x="456" y="108" fill="var(--accent)" font-size="10.5" text-anchor="middle" font-weight="600">1</text><text x="20" y="126" fill="var(--muted)" font-size="9.5">loss mask</text><text x="56" y="150" fill="var(--faint)" font-size="10.5" text-anchor="middle">—</text><text x="136" y="150" fill="var(--faint)" font-size="10.5" text-anchor="middle">—</text><text x="216" y="150" fill="var(--faint)" font-size="10.5" text-anchor="middle">—</text><text x="296" y="150" fill="var(--accent)" font-size="10.5" text-anchor="middle">−ln p</text><text x="376" y="150" fill="var(--accent)" font-size="10.5" text-anchor="middle">−ln p</text><text x="456" y="150" fill="var(--accent)" font-size="10.5" text-anchor="middle">−ln p</text><text x="260" y="168" fill="var(--muted)" font-size="10" text-anchor="middle">分母是 3 个回答 token，不是 6 个位置</text></svg></div>
 <p class="l3-figure-caption">示意图（教学重绘）：一条序列，两组角色，只有回答位置进入损失</p>
 
-注意这张图里有两件事同时发生：序列是**一条**（提示和回答共用同一次前向），但计分的只有后三个位置。分母 T_answer 取回答 token 数，不是序列长度。
+图里能看到这三处：提示三个位置 mask = 0、回答三个位置 mask = 1；一条序列一次前向。
+
+课件这里讨论的是 response-only loss；其他工程配方也可能对不同角色或部分提示计分，需说明自己的约定。
 
 ### 3. 一个连续的教学例子
 
+把这个例子从头走一遍，下一节讲梯度时还会回到它。
+
+为了每个 token 都能在图里单独显示，这里故意把提示切成三个中文短语、回答切成三个 token。真实 tokenizer 的切法会不同，但算法一样。
+
 上图那条序列，假设模型对六个位置的真实 token 分别给出概率：
 
-| 目标 token | 概率 | 属于提示还是回答 |
-| --- | --- | --- |
-| 解释 | 0.10 | 提示 |
-| 熊 | 0.20 | 提示 |
-| 的年龄 | 0.25 | 提示 |
-| 5 | 0.50 | 回答 |
-| 岁 | 0.80 | 回答 |
-| [EOS] | 0.90 | 回答 |
+| 位置 | 目标 token | 概率 p | 本项 −ln p | 属于提示还是回答 |
+| --- | --- | --- | --- | --- |
+| 1 | 解释 | 0.10 | 2.3026 | 提示 |
+| 2 | 熊 | 0.20 | 1.6094 | 提示 |
+| 3 | 的年龄 | 0.25 | 1.3863 | 提示 |
+| 4 | 5 | 0.50 | 0.6931 | 回答 |
+| 5 | 岁 | 0.80 | 0.2231 | 回答 |
+| 6 | [EOS] | 0.90 | 0.1054 | 回答 |
 
-这是人为分词和概率，不是实际 tokenizer 输出；这些目标概率来自不同预测位置，不要求这一列相加等于1。
+这些概率来自不同位置的分布，所以这一列加起来不等于 1——每个位置自己的完整词表分布才加起来等于 1。
 
 
 交互图解「实验：同样的前向概率，哪些位置参与损失？」见[对应章节源文档](../../content/collections/cme295/l3-sft.md)，构建网站后可在该章节操作。
 
 
-只看表格的后三行（回答）：`[−ln0.5−ln0.8−ln0.9]/3≈0.3406`。六行全算：约 1.0533。**两个损失的计分集合与分母不同，不能比较谁更小就说哪个模型更强。**
+只看后三行（回答）：`(0.6931 + 0.2231 + 0.1054) / 3 ≈ 0.3406`。
+六行全算：`(2.3026 + 1.6094 + 1.3863 + 0.6931 + 0.2231 + 0.1054) / 6 ≈ 1.0533`。
+
+注意提示三行的损失明显更大——因为"解释／熊／的年龄"是用户随手写的，模型猜不准很正常。这正是 response-only loss 的理由：**用户怎么措辞不是模型要学的东西**，把它算进损失只会让模型去模仿用户的写法。
+
+两个损失的计分集合与分母不同，不能比较谁更小就说哪个模型更强。
 
 ### 4. 提示不计损失，梯度去哪里？
 
-直觉上容易以为"提示不计分，所以提示不参与学习"。这两件事要分开：
+先把疑问说出来：提示不计分，那我改提示那边的东西干什么？改了不也没有损失变化吗？
+
+有。因为回答不是凭空算出来的，是**读着提示**算出来的。打个比方：做数学题，题目（提示）不计分，只看答案（回答）。但想让答案更对，你得改的是**读题的方式**——不是改题目本身。
+
+回到位置 4：它要预测"5"，这个预测是用注意力读了提示的三个 token 才做出来的。想让 p("5") 从 0.5 变高，有两条路：
+
+```text
+① 改"读提示"的方式——注意力权重，以及处理提示的那些参数
+② 改"写回答"的方式——从读到的内容到输出 logits 的那几层
+```
+
+①②都用到了参数。Transformer 里所有位置过的是同一套权重，所以"处理提示的参数"不是另一套东西，就是这套共享权重。
 
 <div class="l3-figure-scroll"><svg viewBox="0 0 520 188" role="img" aria-label="梯度回传示意：回答损失反向经过回答表示，再沿注意力路径回到提示表示" style="width:100%;max-width:520px"><text x="260" y="18" fill="var(--ink)" font-size="12.5" text-anchor="middle" font-weight="600">提示不计损失，但梯度仍能回到提示</text><rect x="20" y="56" width="130" height="54" rx="6" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="85" y="78" fill="var(--ink)" font-size="10.5" text-anchor="middle" font-weight="600">提示表示</text><text x="85" y="94" fill="var(--muted)" font-size="9.5" text-anchor="middle">mask = 0</text><rect x="195" y="56" width="130" height="54" rx="6" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="260" y="78" fill="var(--ink)" font-size="10.5" text-anchor="middle" font-weight="600">回答表示</text><text x="260" y="94" fill="var(--muted)" font-size="9.5" text-anchor="middle">mask = 1</text><rect x="370" y="56" width="130" height="54" rx="6" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="435" y="78" fill="var(--ink)" font-size="10.5" text-anchor="middle" font-weight="600">回答损失 L</text><text x="435" y="94" fill="var(--muted)" font-size="9.5" text-anchor="middle">−ln p 求和</text><path d="M150 83H185" stroke="var(--diagram-arrow)" stroke-width="1.6"/><path d="M187 79L195 83L187 87" fill="none" stroke="var(--diagram-arrow)" stroke-width="1.6"/><path d="M325 83H360" stroke="var(--diagram-arrow)" stroke-width="1.6"/><path d="M362 79L370 83L362 87" fill="none" stroke="var(--diagram-arrow)" stroke-width="1.6"/><path d="M435 110V140H85V116" fill="none" stroke="var(--accent)" stroke-width="1.6" stroke-dasharray="5 4"/><path d="M80 122L85 112L90 122" fill="none" stroke="var(--accent)" stroke-width="1.6"/><text x="260" y="158" fill="var(--accent)" font-size="10" text-anchor="middle">梯度沿注意力路径回传，可更新处理提示的共享参数</text><text x="260" y="178" fill="var(--muted)" font-size="10" text-anchor="middle">“不计损失”不等于“不参与计算”</text></svg></div>
 <p class="l3-figure-caption">示意图（教学重绘）：损失从回答位置反向经过注意力路径回到提示表示</p>
 
-把提示的 loss mask 设为 0，只是把该位置的**目标项**从损失里去掉。回答位置在计算时通过注意力读取提示的表示，所以梯度可以沿这条路径回传，更新处理提示的共享参数。
+用位置 4 把路径走一遍。它的损失是 −ln 0.5 = 0.693。反向传播问的是："每个参数动一点点，这个 0.693 会怎么变？"
+
+```text
+位置 4 的 logits 旁边的参数   → 直接影响 p("5")，有梯度
+位置 4 的隐藏表示             → logits 由它算出，往上一层，有梯度
+注意力权重                    → 改它就改了"读到的内容"，有梯度
+位置 1、2、3 的表示           → 被读的东西，改它们也改了"读到的内容"，有梯度
+算位置 1、2、3 表示的参数     → 就是上面说的共享权重
+```
+
+所以"提示不计分"不等于"提示的参数不更新"。不计分只是说位置 1、2、3 自己的 −ln p 不进损失；但它们算出来的表示被位置 4 用了，位置 4 的损失会沿着"用了"这条线传回去。
 
 #### 两种 mask 要分清
 
-| mask | 限制什么 | 提示是否还可被读？ |
-| --- | --- | --- |
-| 因果 attention mask | 每个位置不能看到未来 | 回答可读已给提示 |
-| loss mask | 哪些目标项进入损失 | 不改变注意力可见范围 |
+两个东西都叫 mask、都和提示有关、都写成 0/1，很容易混。最常见的误解："loss mask = 0" 就是"把提示遮住"——好像模型看不到提示了。
 
-**优化器更新的也不只是输出回答那几行参数。** 如果做全参数 SFT（监督微调），所有参与计算且可训练的权重都可能得到梯度；如果做 LoRA，仅指定的增量参数可训练。
+不是。它们是两个独立的开关，管的事不同：
+
+| | 因果 attention mask | loss mask |
+| --- | --- | --- |
+| 管什么 | 位置能**读**哪些位置 | 哪些位置的**目标项**进损失 |
+| 对提示来说 | 回答可读提示（只能向前看） | 提示的 −ln p 不进损失 |
+| 改它会怎样 | 改变模型看到的信息 | 只改变损失的范围，模型看到的没变 |
+
+一句话：attention mask 管"看得见什么"，loss mask 管"算不算分"。把提示的 loss mask 设 0，提示还是看得见；只有把提示从 attention mask 里去掉（一般不这么做），提示才真的看不见。
+
+所以优化器更新的也不只是输出回答那几行参数。如果做全参数 SFT（监督微调），所有参与计算且可训练的权重都可能得到梯度；如果做 LoRA，仅指定的增量参数可训练。
 
 ### 5. 提示越长，算力花在哪？
 
@@ -579,27 +629,54 @@ response-only loss 有一个直接后果：前向要处理全部 token，但只�
 - 这类任务往往更适合 RAG（把长文档放进推理时的上下文），而把 SFT（监督微调） 用在"回答风格与格式"上。
 - 若确实要训，常见做法是截断提示、提高回答占比，或用打包让一个 batch 里少些 padding。
 
-### 6. 什么是高质量 SFT（监督微调） 数据？
+### 6. 什么是高质量 SFT（监督微调）数据？
 
-课件列出人工对话、合成指令、数学／代码及安全对齐等类型。数量可从较少样本到大规模指令集，不是越多越好。
+高质量不等于数量多。课件列出人工对话、合成指令、数学／代码及安全对齐等类型，数量可从较少样本到大规模指令集——但一条样本好不好，看的不是数量，是下面三组东西。每组都说清楚了"错了会怎样"。
 
-要看：回答正确性、事实依据、风格一致性、任务覆盖、提示分布、训练验证隔离、拒答与可回答任务的平衡。
+**内容对不对**
 
-如果大多数样本都以"不能"开头，模型可能学到过度拒答。若只示范超长解释，可能损害需要简短输出的任务。行为异常应先查数据，不要默认再加一阶段训练就能修好。
+- 回答正确、有事实依据。错了的样本会教模型说错话。
+- 拒答和可回答的平衡。大多数样本都以"不能"开头，模型会学会过度拒答。
+
+**风格像不像**
+
+- 风格一致。一半简短一半冗长，模型学到的是"随机"。
+- 长度匹配任务。只示范超长解释，需要简短回答的任务会变差。
+
+**数据干不干净**
+
+- 任务覆盖和提示分布要贴近真实使用场景。
+- 训练集和验证集要隔离，否则验证分数是假的。
+
+行为异常应先查数据，不要默认再加一阶段训练就能修好——上面任何一条出问题，表现都像"模型变笨了"。
 
 还有一个容易漏的细节。**多轮对话要额外标注：** 一条多轮样本里通常有多个 assistant 回合，哪些回合参与监督、工具调用字段怎么处理，都需要在模板里写清楚。把所有回合都计分，可能把中间的错误尝试也当成要模仿的目标。
 
 ### 7. SFT（监督微调）、提示工程与 RAG 的区别
 
+一句话：三者改的是不同的东西。
+
+```text
+提示工程：改当前这次输入。权重不变。
+RAG：     改当前这次输入（加上检索到的资料）。权重不变。
+SFT：     改权重。输入不变，模型的倾向变了。
+```
+
+什么时候用哪个？看你缺的是什么：
+
+| 你缺的是 | 用什么 | 为什么 |
+| --- | --- | --- |
+| 模型不知道某条信息 | RAG | 信息在变，写进权重很快过期 |
+| 模型不知道怎么按格式回答 | 提示工程 | 一次说清就行，不用训 |
+| 提示写了也没用，每次都答不到点上 | SFT | 行为模式要练进权重 |
+| 模型缺某个领域的整体能力 | mid-training 或继续预训练 | 几条样本不够，要一批数据 |
+
+一个判断顺序：先试提示（最便宜），再试 RAG（信息问题），最后才考虑 SFT（最贵、最难撤回）。
+
 <div class="l3-figure-scroll"><svg viewBox="0 0 520 156" role="img" aria-label="对比示意：提示工程与 RAG 改变上下文而权重不变，SFT（监督微调） 改变权重" style="width:100%;max-width:520px"><text x="260" y="18" fill="var(--ink)" font-size="12.5" text-anchor="middle" font-weight="600">三种改法：改上下文，还是改权重？</text><rect x="20" y="38" width="146" height="78" rx="6" fill="var(--card)" stroke="var(--diagram-line)"/><text x="93" y="60" fill="var(--ink)" font-size="10.5" text-anchor="middle" font-weight="600">提示工程</text><text x="93" y="80" fill="var(--muted)" font-size="9.5" text-anchor="middle">系统提示、few-shot</text><text x="93" y="98" fill="var(--muted)" font-size="9.5" text-anchor="middle" font-weight="600">权重不变</text><rect x="186" y="38" width="146" height="78" rx="6" fill="var(--card)" stroke="var(--diagram-line)"/><text x="259" y="60" fill="var(--ink)" font-size="10.5" text-anchor="middle" font-weight="600">RAG</text><text x="259" y="80" fill="var(--muted)" font-size="9.5" text-anchor="middle">检索资料进上下文</text><text x="259" y="98" fill="var(--muted)" font-size="9.5" text-anchor="middle" font-weight="600">权重不变</text><rect x="352" y="38" width="146" height="78" rx="6" fill="var(--soft)" stroke="var(--accent)"/><text x="425" y="60" fill="var(--accent)" font-size="10.5" text-anchor="middle" font-weight="600">SFT（监督微调）</text><text x="425" y="80" fill="var(--muted)" font-size="9.5" text-anchor="middle">示范回答训练</text><text x="425" y="98" fill="var(--accent)" font-size="9.5" text-anchor="middle" font-weight="600">权重改变</text><text x="260" y="142" fill="var(--muted)" font-size="10" text-anchor="middle">改上下文立即生效、可撤销；改权重持久，需要训练与版本管理</text></svg></div>
-<p class="l3-figure-caption">示意图（教学重绘）：前两者只改上下文，SFT（监督微调） 改权重</p>
+<p class="l3-figure-caption">示意图（教学重绘）：前两者只改上下文，SFT（监督微调）改权重</p>
 
-- 改系统提示：权重不变，改变当前条件。
-- RAG：把检索到的资料送进上下文，权重通常不变。
-- SFT（监督微调）：更新权重或适配器，改变模型对输入输出模式的倾向。
-- Mid-training：偏向继续学习目标领域或更长序列，名称与边界依训练方案而异。
-
-任务应该用哪种方法，要结合评估、成本与维护，不要求所有应用都微调。
+Mid-training 和 SFT 的边界不固定——都是"用数据改权重"，差别主要在数据规模和目标（领域知识 vs 回答行为），名称依训练方案而异。
 
 ### 理解检查
 
@@ -608,85 +685,115 @@ response-only loss 有一个直接后果：前向要处理全部 token，但只�
 <details><summary>一条样本提示 2000 token、回答 100 token，意味着什么？</summary><p>前向要处理 2100 个位置，但只有约 4.8% 产生损失项。算力主要花在读提示上，监督信号密度低。</p></details>
 <details><summary>loss mask 设为 0 和 attention mask 屏蔽，效果一样吗？</summary><p>不一样。前者只把该位置的目标项移出损失，信息仍可被后续位置读取；后者直接切断可见性。两者控制的对象不同。</p></details>
 
-来源：PDF 第 42–52 页及对应问答；第 46 页公式已视觉核对。损失掩码、梯度回传与算力占比为教学构造。
-
 
 ## LoRA：用小矩阵学习权重增量
 
 ### 1. 为什么不必每次更新全部参数？
 
-PDF 第 53–56 页。基座已经具有许多表示能力，适配任务时不一定需要任意改变整个权重矩阵。LoRA 把**学习的权重增量**限制为低秩结构。
+PDF 第 53–56 页。先看一个场景：你有一个 7B 模型，想在法律问答上微调。
 
-**要纠正一个简化：** 不是把已经训练好的 W₀ 全部压缩成两个小矩阵后丢掉它。常见做法是保留并冻结 W₀，训练新增的 A、B。
+全参数微调意味着每个参数都要存梯度、存优化器状态，显存是参数本身的好几倍。但换个角度想：**基座已经会语言，微调只是在"调方向"，不是重写。** 既然只是调方向，改动量 ΔW 就不需要任意大——可以用一个"低秩"的矩阵近似它。这是 LoRA（Low-Rank Adaptation，低秩适配）的出发点。
 
-### 2. 先说明矩阵约定
+**要纠正一个简化：** 不是把已经训练好的 W₀ 压缩成两个小矩阵后丢掉它。常见做法是**保留并冻结 W₀**，额外训练新增的 A、B，把 A、B 的乘积作为改动量加回去。
 
-本页使用列向量输入，方便与课件 `W=W₀+BA` 对照：
+### 2. 矩阵约定：为什么 A 和 B 是这两个形状
+
+从一个要求倒推：改动量 ΔW 要能加到 W₀ 上，所以必须和 W₀ 同形状，是 d_out × d_in。LoRA 把这个矩阵拆成两个"瘦长"矩阵相乘：
 
 ```text
-x ∈ R^(d_in)
-W₀ ∈ R^(d_out × d_in)
-A ∈ R^(r × d_in)
-B ∈ R^(d_out × r)
-ΔW = s BA，常见 s = α/r
-输出 y = W₀x + s B(Ax)
+x ∈ R^(d_in)                输入
+W₀ ∈ R^(d_out × d_in)       冻结的基座权重
+A ∈ R^(r × d_in)            新加，把 d_in 维压到 r 维
+B ∈ R^(d_out × r)           新加，把 r 维展开回 d_out 维
+ΔW = s·B·A，常见 s = α/r    改动量，形状和 W₀ 一样
+输出 y = W₀x + s·B·(A·x)
 ```
 
-r 是秩上限，通常比 d_in、d_out 小。α/r 是常见缩放约定，不是唯一变体；本页手算取 s=1。
+r 是**秩的上限**，通常远小于 d_in、d_out。r 越小，A 和 B 越瘦，改动量被限制得越死。α/r 是常见的缩放约定，不是唯一变体；本页手算取 s = 1。
 
-<div class="flow"><span class="chip">x</span><span class="arrow">→ 冻结的 W₀ →</span><span class="chip">基础输出</span><span class="arrow">＋</span><span class="chip">x → 小矩阵 A → B → 增量输出</span></div>
+<div class="flow"><span class="chip">x</span><span class="arrow">→ 冻结的 W₀ →</span><span class="chip">基础输出</span><span class="arrow">＋</span><span class="chip">x → A 压到 r 维 → B 展开回 d_out 维 → 增量输出</span></div>
 
 ### 3. 参数量到底少了多少？
 
-单个4096×4096矩阵，r=8：
+单个 4096×4096 矩阵，r = 8：
 
 ```text
-全参数矩阵：4096²=16,777,216
-LoRA：8×4096+4096×8=65,536
-比率：65,536/16,777,216=0.390625%
+全参数矩阵：4096² = 16,777,216
+LoRA：     8×4096 + 4096×8 = 65,536
+比率：     65,536 / 16,777,216 ≈ 0.39%，约 1/256
 ```
 
-对应这个矩阵需要训练的参数数目约为原来的1/256。**不是整个模型显存直接降为1/256**：基础权重仍要存，前向反向的中间激活也可能很大，其他层、精度和优化器状态都要计算。
+但要说清**省的是什么、不省的是什么**：
+
+| | 全参微调 | LoRA | 省了吗 |
+| --- | --- | --- | --- |
+| 可训练参数 | 全部 | 只有 A、B | 省（约 1/256） |
+| 梯度 | 每个参数一份 | 只有 A、B | 省 |
+| 优化器状态 | 每个参数一到两份 | 只有 A、B | 省 |
+| W₀ 的存储 | 要 | 要 | **不省** |
+| 前向反向的激活值 | 要 | 要（还要多算 A、B 那条路） | **不省** |
+
+所以"参数降到 1/256"**不等于显存降到 1/256**。省的主要是"训练状态"那部分，模型本身还是那么大。
 
 ### 4. 手算一次 LoRA 前向
 
-取 d_in=d_out=2，r=1：
+取 d_in = d_out = 4、r = 1。W₀ 是 4×4 单位矩阵（16 个参数），A 是 1×4，B 是 4×1，合计 8 个参数——比全参省一半，而且能手算。
 
 ```text
-W₀=[[1,0],[0,1]]，A=[[1,−1]]，B=[[0.2],[0.4]]
-BA=[[0.2,−0.2],[0.4,−0.4]]
-x=[2,1]ᵀ
-W₀x=[2,1]ᵀ
-Ax=1，B(Ax)=[0.2,0.4]ᵀ
-y=[2.2,1.4]ᵀ
+W₀ = 单位矩阵         A = [1, −1, 0, 0]         B = [0.2, 0.4, 0.6, −0.1]ᵀ
+x = [2, 1, 0, 1]ᵀ
 ```
 
-基础矩阵没变，增量支路让最终输出变化。
+分两路算，最后加起来：
 
-#### 一个容易忽略的细节
+```text
+基础路：W₀x = [2, 1, 0, 1]ᵀ
 
-这个2×2玩具例子全矩阵4参数，A和B加起来也是4参数，因此**没有节省参数**。它只是便于手算；真正节省依赖 r 远小于维度。不能拿小例子的参数数证明大模型比例。
+增量路：
+  A·x = 1×2 + (−1)×1 + 0×0 + 0×1 = 1        ← 把 4 维压成 1 个数
+  B·(A·x) = 1 × [0.2, 0.4, 0.6, −0.1]ᵀ       ← 再按 B 展开回 4 维
+         = [0.2, 0.4, 0.6, −0.1]ᵀ
 
-### 5. 初始化、合并与切换任务
+合起来：y = [2.2, 1.4, 0.6, 0.9]ᵀ
+```
 
-**补充实现直觉：** 常见初始化让一个因子为零、另一个随机，这样初始增量为零，而训练能开始；若两个因子都严格为零，乘积分支的梯度可能一开始都为零。
+看 A·x 那一步：它把 4 维输入压成了**一个数**。所以不管输入是什么，增量永远只沿 B 这一个方向——这就是"秩 1"的含义。r 越大，能压出的方向越多，改动量越自由。
 
-在兼容条件下可把训练后的 sBA 合并到 W₀用于推理；未合并时可共享基础权重，为不同任务加载不同适配器。并非所有量化、动态路由或服务配置都能无条件合并。
+### 5. 初始化、合并、切换任务
 
-“切换 LoRA”需要知道用户任务对应哪个适配器，模型不因为保存多组 A/B 就自动判断该加载哪组。
+#### 初始化：让一开始的增量为零
+
+常见做法是 **A 随机初始化、B 初始化为零**。这样训练开始时 s·B·A = 0，模型行为和基座完全一样，然后慢慢长出改动量。
+
+如果 A 和 B **都**初始化为零，乘积的梯度一开始也会是零——两边都不知道该往哪动，训练卡住。
+
+#### 合并：训完可以并回 W₀
+
+训练结束后，把 s·B·A 算出来直接加到 W₀ 上，得到一个新矩阵。推理时不多算任何一步，和普通模型完全一样。
+
+但不是所有场景都能合并——量化、动态路由、多适配器同时服务，这些配置下通常保持 W₀ 和 A、B 分开。
+
+#### 切换：一个基座，多组适配器
+
+不合并的话，W₀ 只存一份，不同任务各存一组很小的 A、B。切任务就是换 A、B。
+
+但"切换"需要有人告诉系统当前是哪个任务——模型不会因为存了多组适配器就自动判断该加载哪组。
 
 ### 6. LoRA 应该放在哪些层？
 
-课件先提原论文在注意力投影上的实验，再讨论把 FFN 等线性层也纳入。适配位置、r、数据规模与学习率都影响效果。
+LoRA 原论文只在注意力的 Q、V 投影上做实验；后来的实践把 FFN 等线性层也加上。两个判断：
 
-不能把“只改 Q/V 永远最好”或“LoRA 与全参效果必然相同”当成结论。参数更少意味着约束更强，是否足够要在任务验证集评估。
+- **放多少层**：预算紧就只放 Q/V，预算够就多放几层。放得越多，可训练参数越多，越接近全参微调。
+- **r 选多大**：任务简单 r 小（8、16），任务复杂 r 大（64、128）。从小开始试，验证集说话。
+
+不能把"只改 Q/V 永远最好"或"LoRA 与全参效果必然相同"当成结论。参数更少意味着约束更强，约束够不够要在任务验证集上评估。
 
 ### 理解检查
 
 <details><summary>LoRA 是否不需要反向传播？</summary><p>仍需反向传播计算适配器梯度。冻结基础权重只是让它不被更新，不代表模型前向和必要的梯度计算消失。</p></details>
-<details><summary>LoRA 是训练阶段还是另一种目标函数？</summary><p>它主要是参数化与更新方式。可以结合 SFT（监督微调） 等目标，不能与“监督微调”当作互斥选项。</p></details>
-
-来源：PDF 第 53–56 页，第 53 页矩阵关系已视觉核对。维度、参数比例和前向例子为教学补充；不依赖具体框架 API。
+<details><summary>LoRA 是训练阶段还是另一种目标函数？</summary><p>它主要是参数化与更新方式。可以结合 SFT（监督微调）等目标，不能与"监督微调"当作互斥选项。</p></details>
+<details><summary>r 越大，LoRA 越接近什么？</summary><p>越接近全参微调。r 等于 d_in 时，B·A 可以表示任意 d_out×d_in 矩阵，约束消失。r 小才是省参数的原因，也是约束的来源。</p></details>
+<details><summary>参数降到 1/256，显存也降到 1/256 吗？</summary><p>不会。W₀ 的存储、前向反向的激活值都没省；省的是可训练参数、梯度和优化器状态那部分。</p></details>
 
 
 ## 偏好数据：怎样表达“回答 A 比 B 好”？
