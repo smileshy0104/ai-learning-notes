@@ -16,7 +16,7 @@ tags: [Lecture 3, LLM training, 学习路线]
 
 不必把所有训练名称看成互不相干的新架构。很多阶段仍然使用同一个 Transformer 主干，变的是数据、目标函数、监督位置与采样方式。
 
-<div class="training-stages"><div><strong>学习基础规律</strong>预训练：从大规模文本、代码中学习下一 token 分布。</div><div><strong>适配任务与行为</strong>SFT：示范期望回答；偏好优化：比较不同回答。</div><div><strong>提高解决问题的表现</strong>可验证奖励、策略优化与蒸馏：利用采样、评价和教师信号继续训练。</div></div>
+<div class="training-stages"><div><strong>学习基础规律</strong>预训练：从大规模文本、代码中学习下一 token 分布。</div><div><strong>适配任务与行为</strong>SFT（监督微调）：示范期望回答；偏好优化：比较不同回答。</div><div><strong>提高解决问题的表现</strong>可验证奖励、策略优化与蒸馏：利用采样、评价和教师信号继续训练。</div></div>
 
 ## 第一、第二讲需要带来的知识
 
@@ -36,7 +36,7 @@ tags: [Lecture 3, LLM training, 学习路线]
 | 回顾、目录、训练范式 | 1–10 | 本页 |
 | Pretraining：下一词目标、Teacher forcing、CE、BPB | 11–22 | [预训练目标](l3-pretraining.html) |
 | 数据、Mid-training、长上下文与限制 | 23–40 | [数据与长上下文](l3-data.html) |
-| Supervised finetuning | 41–52 | [SFT](l3-sft.html) |
+| Supervised finetuning | 41–52 | [SFT（监督微调）](l3-sft.html) |
 | 参数高效微调 | 53–56 | [LoRA](l3-lora.html) |
 | Preference tuning：数据与采集 | 57–69 | [偏好数据](l3-preferences.html) |
 | Reward modeling 与 RLHF | 70–86 | [奖励模型与 RLHF](l3-rlhf.html) |
@@ -51,7 +51,7 @@ tags: [Lecture 3, LLM training, 学习路线]
 课件用不同训练阶段的回答说明行为变化：
 
 1. 基座可能只是续写一段关于材料的描述。
-2. SFT 后更像直接回答问题。
+2. SFT（监督微调） 后更像直接回答问题。
 3. 偏好优化后可能更符合期待的语气与帮助方式。
 4. 推理训练用于处理多条件任务，例如哪只熊可在指定时间完成清洗与烘干。
 
@@ -66,4 +66,4 @@ tags: [Lecture 3, LLM training, 学习路线]
 - **信号落在哪？** 每个 token、回答部分、整条序列，还是偏好对？
 - **如何验证？** 训练损失、独立验证集、任务测试、事实核对各不相同。
 
-用这四问对照每个阶段，比只记 Pretrain、SFT、RLHF、GRPO 的缩写更有用。
+用这四问对照每个阶段，比只记 Pretrain、SFT（监督微调）、RLHF、GRPO 的缩写更有用。

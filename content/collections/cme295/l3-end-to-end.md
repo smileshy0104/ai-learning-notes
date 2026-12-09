@@ -3,7 +3,7 @@ slug: l3-end-to-end
 title: 端到端案例：把训练阶段连成一条线
 collection: cme295
 lecture: 3
-description: 对照课件讨论案例，追踪数据混合、拼接装箱、SFT 掩码、RL 反馈和跨阶段蒸馏，区分模型塌缩与遗忘。
+description: 对照课件讨论案例，追踪数据混合、拼接装箱、SFT（监督微调） 掩码、RL 反馈和跨阶段蒸馏，区分模型塌缩与遗忘。
 order: 110
 kind: lesson
 status: published
@@ -60,7 +60,7 @@ PDF 第 132–164 页以技术报告中的训练流程讨论实际配方。课�
 
 不能只用“省 PAD”判断训练更好，文档完整性、边界、loss mask、位置规则与批次组成都影响效果。
 
-## 4. 阶段三：SFT 学期望回答行为
+## 4. 阶段三：SFT（监督微调） 学期望回答行为
 
 构造输入：“根据以下标签，哪只熊可以机洗并烘干？”以及正确、简短、有依据的输出。
 
@@ -89,9 +89,9 @@ PDF 第 132–164 页以技术报告中的训练流程讨论实际配方。课�
 
 **灾难性遗忘**可能发生：某一新任务变好，旧任务变差。例如代码反馈优化后，简洁中文回答或某领域问答下降。
 
-课件第 157–161 页用较早 SFT、reasoning RL 检查点作为教师，为当前学生提供跨阶段蒸馏信号。
+课件第 157–161 页用较早 SFT（监督微调）、reasoning RL 检查点作为教师，为当前学生提供跨阶段蒸馏信号。
 
-<div class="training-stages"><div><strong>早期 SFT 检查点</strong>保留指令行为的教师信号。</div><div><strong>较早 reasoning 检查点</strong>保留已学会的任务能力。</div><div><strong>当前学生</strong>结合新目标与保留信号训练，再用多维评测验证。</div></div>
+<div class="training-stages"><div><strong>早期 SFT（监督微调） 检查点</strong>保留指令行为的教师信号。</div><div><strong>较早 reasoning 检查点</strong>保留已学会的任务能力。</div><div><strong>当前学生</strong>结合新目标与保留信号训练，再用多维评测验证。</div></div>
 
 教师不是永久上线一起回答的多个模型。训练中的保留目标也有成本与冲突，不能保证能力逐阶段只增不减。
 

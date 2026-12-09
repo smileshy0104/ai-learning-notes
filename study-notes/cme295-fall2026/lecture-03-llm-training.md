@@ -15,7 +15,7 @@
 
 不必把所有训练名称看成互不相干的新架构。很多阶段仍然使用同一个 Transformer 主干，变的是数据、目标函数、监督位置与采样方式。
 
-<div class="training-stages"><div><strong>学习基础规律</strong>预训练：从大规模文本、代码中学习下一 token 分布。</div><div><strong>适配任务与行为</strong>SFT：示范期望回答；偏好优化：比较不同回答。</div><div><strong>提高解决问题的表现</strong>可验证奖励、策略优化与蒸馏：利用采样、评价和教师信号继续训练。</div></div>
+<div class="training-stages"><div><strong>学习基础规律</strong>预训练：从大规模文本、代码中学习下一 token 分布。</div><div><strong>适配任务与行为</strong>SFT（监督微调）：示范期望回答；偏好优化：比较不同回答。</div><div><strong>提高解决问题的表现</strong>可验证奖励、策略优化与蒸馏：利用采样、评价和教师信号继续训练。</div></div>
 
 ### 第一、第二讲需要带来的知识
 
@@ -35,7 +35,7 @@
 | 回顾、目录、训练范式 | 1–10 | 本页 |
 | Pretraining：下一词目标、Teacher forcing、CE、BPB | 11–22 | [预训练目标](../../content/collections/cme295/l3-pretraining.md) |
 | 数据、Mid-training、长上下文与限制 | 23–40 | [数据与长上下文](../../content/collections/cme295/l3-data.md) |
-| Supervised finetuning | 41–52 | [SFT](../../content/collections/cme295/l3-sft.md) |
+| Supervised finetuning | 41–52 | [SFT（监督微调）](../../content/collections/cme295/l3-sft.md) |
 | 参数高效微调 | 53–56 | [LoRA](../../content/collections/cme295/l3-lora.md) |
 | Preference tuning：数据与采集 | 57–69 | [偏好数据](../../content/collections/cme295/l3-preferences.md) |
 | Reward modeling 与 RLHF | 70–86 | [奖励模型与 RLHF](../../content/collections/cme295/l3-rlhf.md) |
@@ -50,7 +50,7 @@
 课件用不同训练阶段的回答说明行为变化：
 
 1. 基座可能只是续写一段关于材料的描述。
-2. SFT 后更像直接回答问题。
+2. SFT（监督微调） 后更像直接回答问题。
 3. 偏好优化后可能更符合期待的语气与帮助方式。
 4. 推理训练用于处理多条件任务，例如哪只熊可在指定时间完成清洗与烘干。
 
@@ -65,7 +65,7 @@
 - **信号落在哪？** 每个 token、回答部分、整条序列，还是偏好对？
 - **如何验证？** 训练损失、独立验证集、任务测试、事实核对各不相同。
 
-用这四问对照每个阶段，比只记 Pretrain、SFT、RLHF、GRPO 的缩写更有用。
+用这四问对照每个阶段，比只记 Pretrain、SFT（监督微调）、RLHF、GRPO 的缩写更有用。
 
 
 ## 预训练：Teacher forcing、交叉熵与 BPB
@@ -337,7 +337,7 @@ BPB  = 2.9957 / 10 / ln 2 ≈ 0.4322       ← 和上面一样
 
 padding 等位置通常不参与训练目标，平均分母是有效计分数。文档边界、BOS/EOS 和跨文档注意力是否隔离，取决于训练设置。
 
-下一节会讨论语料怎样拼接或装箱、跨文档注意力是否隔离；SFT 则进一步规定回答部分的 loss mask，详见 [SFT](../../content/collections/cme295/l3-sft.md)。
+下一节会讨论语料怎样拼接或装箱、跨文档注意力是否隔离；SFT（监督微调） 则进一步规定回答部分的 loss mask，详见 [SFT（监督微调）](../../content/collections/cme295/l3-sft.md)。
 
 ### 理解检查
 
@@ -414,7 +414,7 @@ PDF 第 23–40 页。先看一个场景：公式完全正确、代码没有 bug
 | --- | --- | --- |
 | 预训练 | 广泛语言与代码模式 | 多来源文本 |
 | Mid-training | 强化某类能力或长度 | 长代码修改、数学资料 |
-| SFT | 模仿期望输入输出行为 | 给用户问题输出指定回答 |
+| SFT（监督微调） | 模仿期望输入输出行为 | 给用户问题输出指定回答 |
 
 判断一个阶段属于哪一类，看它改了什么（数据分布、目标函数、还是监督位置），而不是看名字。
 
@@ -479,7 +479,7 @@ YaRN 做的事是调整位置频率或尺度规则，并配合训练。具体怎
 | --- | --- | --- |
 | 提示里给资料 | 不变 | 当前这次对话能用 |
 | RAG 检索 | 不变 | 每次查到都能用，但依赖检索质量 |
-| SFT / 继续预训练 | 变 | 行为与知识表现改变，但是"整体微调"，不是精确改一条 |
+| SFT（监督微调） / 继续预训练 | 变 | 行为与知识表现改变，但是"整体微调"，不是精确改一条 |
 | 知识编辑（研究课题） | 变 | 目标是精确修改单条事实，但可能影响其他知识，还不成熟 |
 
 最后一行是"知识编辑"（knowledge editing）研究想做的事：像改数据库一样，只改"X 的 CEO 是 Y"这一条，别的不动。目前的方法要么改不干净，要么改了这边坏了那边，还不是可靠工具。
@@ -494,17 +494,17 @@ YaRN 做的事是调整位置频率或尺度规则，并配合训练。具体怎
 <details><summary>一篇文章很长，是否就等于一条好的长上下文训练样本？</summary><p>不等于。若末尾答案不依赖远处内容，这条样本只是在增加长度，没有提供长距离依赖的监督信号。</p></details>
 
 
-## SFT：教模型怎样回答，损失算在哪里？
+## SFT（监督微调）：教模型怎样回答，损失算在哪里？
 
-### 1. SFT 是什么？
+### 1. SFT（监督微调） 是什么？
 
-SFT = Supervised Fine-Tuning，PDF 第 41–52 页。
+SFT = Supervised Fine-Tuning（监督微调），PDF 第 41–52 页。
 
 先看一个场景。你有一个预训练模型，问它"用一句话解释什么是梯度"，它续写了一篇带"梯度"这个词的百科段落——这是它训练时学的：接着上文往下写。但你希望它直接给一句话解释。
 
-怎么办？准备几百条"（问题 → 一句话回答）"这样的样本，让模型学。这就是 SFT。
+怎么办？准备几百条"（问题 → 一句话回答）"这样的样本，让模型学。这就是 SFT（监督微调）。
 
-**定义：** 给模型示范"输入是什么、期望输出是什么"，通过监督训练更新权重，使其更符合目标行为。使用指令与回答数据进行 SFT，常称为 instruction tuning。
+**定义：** 给模型示范"输入是什么、期望输出是什么"，通过监督训练更新权重，使其更符合目标行为。使用指令与回答数据进行 SFT（监督微调），常称为 instruction tuning。
 
 **为什么需要：** 预训练擅长延续文本分布，但用户通常希望模型直接遵守请求、回答问题。
 
@@ -521,7 +521,7 @@ x：完整提示；y：期望回答；y_<t：回答里第 t 个词之前已写�
 
 通常把提示与回答串接送入网络，**对回答位置的目标项计分**。课件这里讨论的是 response-only loss；其他工程配方也可能对不同角色或部分提示计分，需说明自己的约定。
 
-<div class="l3-figure-scroll"><svg viewBox="0 0 520 178" role="img" aria-label="SFT 序列拼接示意：前三个提示 token 的 loss mask 为 0，后三个回答 token 为 1，只有回答位置产生损失项" style="width:100%;max-width:520px"><text x="260" y="16" fill="var(--ink)" font-size="12.5" text-anchor="middle" font-weight="600">提示与回答拼成一条序列，只有回答位置计分</text><rect x="20" y="44" width="232" height="6" rx="3" fill="var(--diagram-line)" stroke="var(--diagram-line)"/><rect x="260" y="44" width="232" height="6" rx="3" fill="var(--accent)" stroke="var(--accent)"/><text x="136" y="38" fill="var(--muted)" font-size="10" text-anchor="middle">提示：loss mask = 0</text><text x="376" y="38" fill="var(--accent)" font-size="10" text-anchor="middle">回答：loss mask = 1</text><rect x="20" y="56" width="72" height="32" rx="6" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="56" y="77" fill="var(--ink)" font-size="10.5" text-anchor="middle">解释</text><rect x="100" y="56" width="72" height="32" rx="6" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="136" y="77" fill="var(--ink)" font-size="10.5" text-anchor="middle">熊</text><rect x="180" y="56" width="72" height="32" rx="6" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="216" y="77" fill="var(--ink)" font-size="10.5" text-anchor="middle">的年龄</text><rect x="260" y="56" width="72" height="32" rx="6" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="296" y="77" fill="var(--ink)" font-size="10.5" text-anchor="middle">5</text><rect x="340" y="56" width="72" height="32" rx="6" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="376" y="77" fill="var(--ink)" font-size="10.5" text-anchor="middle">岁</text><rect x="420" y="56" width="72" height="32" rx="6" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="456" y="77" fill="var(--ink)" font-size="10.5" text-anchor="middle">[EOS]</text><path d="M256 40V136" stroke="var(--line)" stroke-width="1.2" stroke-dasharray="4 4"/><text x="56" y="108" fill="var(--faint)" font-size="10.5" text-anchor="middle">0</text><text x="136" y="108" fill="var(--faint)" font-size="10.5" text-anchor="middle">0</text><text x="216" y="108" fill="var(--faint)" font-size="10.5" text-anchor="middle">0</text><text x="296" y="108" fill="var(--accent)" font-size="10.5" text-anchor="middle" font-weight="600">1</text><text x="376" y="108" fill="var(--accent)" font-size="10.5" text-anchor="middle" font-weight="600">1</text><text x="456" y="108" fill="var(--accent)" font-size="10.5" text-anchor="middle" font-weight="600">1</text><text x="20" y="126" fill="var(--muted)" font-size="9.5">loss mask</text><text x="56" y="150" fill="var(--faint)" font-size="10.5" text-anchor="middle">—</text><text x="136" y="150" fill="var(--faint)" font-size="10.5" text-anchor="middle">—</text><text x="216" y="150" fill="var(--faint)" font-size="10.5" text-anchor="middle">—</text><text x="296" y="150" fill="var(--accent)" font-size="10.5" text-anchor="middle">−ln p</text><text x="376" y="150" fill="var(--accent)" font-size="10.5" text-anchor="middle">−ln p</text><text x="456" y="150" fill="var(--accent)" font-size="10.5" text-anchor="middle">−ln p</text><text x="260" y="168" fill="var(--muted)" font-size="10" text-anchor="middle">分母是 3 个回答 token，不是 6 个位置</text></svg></div>
+<div class="l3-figure-scroll"><svg viewBox="0 0 520 178" role="img" aria-label="SFT（监督微调） 序列拼接示意：前三个提示 token 的 loss mask 为 0，后三个回答 token 为 1，只有回答位置产生损失项" style="width:100%;max-width:520px"><text x="260" y="16" fill="var(--ink)" font-size="12.5" text-anchor="middle" font-weight="600">提示与回答拼成一条序列，只有回答位置计分</text><rect x="20" y="44" width="232" height="6" rx="3" fill="var(--diagram-line)" stroke="var(--diagram-line)"/><rect x="260" y="44" width="232" height="6" rx="3" fill="var(--accent)" stroke="var(--accent)"/><text x="136" y="38" fill="var(--muted)" font-size="10" text-anchor="middle">提示：loss mask = 0</text><text x="376" y="38" fill="var(--accent)" font-size="10" text-anchor="middle">回答：loss mask = 1</text><rect x="20" y="56" width="72" height="32" rx="6" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="56" y="77" fill="var(--ink)" font-size="10.5" text-anchor="middle">解释</text><rect x="100" y="56" width="72" height="32" rx="6" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="136" y="77" fill="var(--ink)" font-size="10.5" text-anchor="middle">熊</text><rect x="180" y="56" width="72" height="32" rx="6" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="216" y="77" fill="var(--ink)" font-size="10.5" text-anchor="middle">的年龄</text><rect x="260" y="56" width="72" height="32" rx="6" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="296" y="77" fill="var(--ink)" font-size="10.5" text-anchor="middle">5</text><rect x="340" y="56" width="72" height="32" rx="6" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="376" y="77" fill="var(--ink)" font-size="10.5" text-anchor="middle">岁</text><rect x="420" y="56" width="72" height="32" rx="6" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="456" y="77" fill="var(--ink)" font-size="10.5" text-anchor="middle">[EOS]</text><path d="M256 40V136" stroke="var(--line)" stroke-width="1.2" stroke-dasharray="4 4"/><text x="56" y="108" fill="var(--faint)" font-size="10.5" text-anchor="middle">0</text><text x="136" y="108" fill="var(--faint)" font-size="10.5" text-anchor="middle">0</text><text x="216" y="108" fill="var(--faint)" font-size="10.5" text-anchor="middle">0</text><text x="296" y="108" fill="var(--accent)" font-size="10.5" text-anchor="middle" font-weight="600">1</text><text x="376" y="108" fill="var(--accent)" font-size="10.5" text-anchor="middle" font-weight="600">1</text><text x="456" y="108" fill="var(--accent)" font-size="10.5" text-anchor="middle" font-weight="600">1</text><text x="20" y="126" fill="var(--muted)" font-size="9.5">loss mask</text><text x="56" y="150" fill="var(--faint)" font-size="10.5" text-anchor="middle">—</text><text x="136" y="150" fill="var(--faint)" font-size="10.5" text-anchor="middle">—</text><text x="216" y="150" fill="var(--faint)" font-size="10.5" text-anchor="middle">—</text><text x="296" y="150" fill="var(--accent)" font-size="10.5" text-anchor="middle">−ln p</text><text x="376" y="150" fill="var(--accent)" font-size="10.5" text-anchor="middle">−ln p</text><text x="456" y="150" fill="var(--accent)" font-size="10.5" text-anchor="middle">−ln p</text><text x="260" y="168" fill="var(--muted)" font-size="10" text-anchor="middle">分母是 3 个回答 token，不是 6 个位置</text></svg></div>
 <p class="l3-figure-caption">示意图（教学重绘）：一条序列，两组角色，只有回答位置进入损失</p>
 
 注意这张图里有两件事同时发生：序列是**一条**（提示和回答共用同一次前向），但计分的只有后三个位置。分母 T_answer 取回答 token 数，不是序列长度。
@@ -563,7 +563,7 @@ x：完整提示；y：期望回答；y_<t：回答里第 t 个词之前已写�
 | 因果 attention mask | 每个位置不能看到未来 | 回答可读已给提示 |
 | loss mask | 哪些目标项进入损失 | 不改变注意力可见范围 |
 
-**优化器更新的也不只是输出回答那几行参数。** 如果做全参数 SFT，所有参与计算且可训练的权重都可能得到梯度；如果做 LoRA，仅指定的增量参数可训练。
+**优化器更新的也不只是输出回答那几行参数。** 如果做全参数 SFT（监督微调），所有参与计算且可训练的权重都可能得到梯度；如果做 LoRA，仅指定的增量参数可训练。
 
 ### 5. 提示越长，算力花在哪？
 
@@ -575,11 +575,11 @@ response-only loss 有一个直接后果：前向要处理全部 token，但只�
 
 这不是说长提示不能训。它意味着：
 
-- 长文档问答式 SFT 样本的算力效率低，**同样的预算能提供的监督信号更少**。
-- 这类任务往往更适合 RAG（把长文档放进推理时的上下文），而把 SFT 用在"回答风格与格式"上。
+- 长文档问答式 SFT（监督微调） 样本的算力效率低，**同样的预算能提供的监督信号更少**。
+- 这类任务往往更适合 RAG（把长文档放进推理时的上下文），而把 SFT（监督微调） 用在"回答风格与格式"上。
 - 若确实要训，常见做法是截断提示、提高回答占比，或用打包让一个 batch 里少些 padding。
 
-### 6. 什么是高质量 SFT 数据？
+### 6. 什么是高质量 SFT（监督微调） 数据？
 
 课件列出人工对话、合成指令、数学／代码及安全对齐等类型。数量可从较少样本到大规模指令集，不是越多越好。
 
@@ -589,14 +589,14 @@ response-only loss 有一个直接后果：前向要处理全部 token，但只�
 
 还有一个容易漏的细节。**多轮对话要额外标注：** 一条多轮样本里通常有多个 assistant 回合，哪些回合参与监督、工具调用字段怎么处理，都需要在模板里写清楚。把所有回合都计分，可能把中间的错误尝试也当成要模仿的目标。
 
-### 7. SFT、提示工程与 RAG 的区别
+### 7. SFT（监督微调）、提示工程与 RAG 的区别
 
-<div class="l3-figure-scroll"><svg viewBox="0 0 520 156" role="img" aria-label="对比示意：提示工程与 RAG 改变上下文而权重不变，SFT 改变权重" style="width:100%;max-width:520px"><text x="260" y="18" fill="var(--ink)" font-size="12.5" text-anchor="middle" font-weight="600">三种改法：改上下文，还是改权重？</text><rect x="20" y="38" width="146" height="78" rx="6" fill="var(--card)" stroke="var(--diagram-line)"/><text x="93" y="60" fill="var(--ink)" font-size="10.5" text-anchor="middle" font-weight="600">提示工程</text><text x="93" y="80" fill="var(--muted)" font-size="9.5" text-anchor="middle">系统提示、few-shot</text><text x="93" y="98" fill="var(--muted)" font-size="9.5" text-anchor="middle" font-weight="600">权重不变</text><rect x="186" y="38" width="146" height="78" rx="6" fill="var(--card)" stroke="var(--diagram-line)"/><text x="259" y="60" fill="var(--ink)" font-size="10.5" text-anchor="middle" font-weight="600">RAG</text><text x="259" y="80" fill="var(--muted)" font-size="9.5" text-anchor="middle">检索资料进上下文</text><text x="259" y="98" fill="var(--muted)" font-size="9.5" text-anchor="middle" font-weight="600">权重不变</text><rect x="352" y="38" width="146" height="78" rx="6" fill="var(--soft)" stroke="var(--accent)"/><text x="425" y="60" fill="var(--accent)" font-size="10.5" text-anchor="middle" font-weight="600">SFT</text><text x="425" y="80" fill="var(--muted)" font-size="9.5" text-anchor="middle">示范回答训练</text><text x="425" y="98" fill="var(--accent)" font-size="9.5" text-anchor="middle" font-weight="600">权重改变</text><text x="260" y="142" fill="var(--muted)" font-size="10" text-anchor="middle">改上下文立即生效、可撤销；改权重持久，需要训练与版本管理</text></svg></div>
-<p class="l3-figure-caption">示意图（教学重绘）：前两者只改上下文，SFT 改权重</p>
+<div class="l3-figure-scroll"><svg viewBox="0 0 520 156" role="img" aria-label="对比示意：提示工程与 RAG 改变上下文而权重不变，SFT（监督微调） 改变权重" style="width:100%;max-width:520px"><text x="260" y="18" fill="var(--ink)" font-size="12.5" text-anchor="middle" font-weight="600">三种改法：改上下文，还是改权重？</text><rect x="20" y="38" width="146" height="78" rx="6" fill="var(--card)" stroke="var(--diagram-line)"/><text x="93" y="60" fill="var(--ink)" font-size="10.5" text-anchor="middle" font-weight="600">提示工程</text><text x="93" y="80" fill="var(--muted)" font-size="9.5" text-anchor="middle">系统提示、few-shot</text><text x="93" y="98" fill="var(--muted)" font-size="9.5" text-anchor="middle" font-weight="600">权重不变</text><rect x="186" y="38" width="146" height="78" rx="6" fill="var(--card)" stroke="var(--diagram-line)"/><text x="259" y="60" fill="var(--ink)" font-size="10.5" text-anchor="middle" font-weight="600">RAG</text><text x="259" y="80" fill="var(--muted)" font-size="9.5" text-anchor="middle">检索资料进上下文</text><text x="259" y="98" fill="var(--muted)" font-size="9.5" text-anchor="middle" font-weight="600">权重不变</text><rect x="352" y="38" width="146" height="78" rx="6" fill="var(--soft)" stroke="var(--accent)"/><text x="425" y="60" fill="var(--accent)" font-size="10.5" text-anchor="middle" font-weight="600">SFT（监督微调）</text><text x="425" y="80" fill="var(--muted)" font-size="9.5" text-anchor="middle">示范回答训练</text><text x="425" y="98" fill="var(--accent)" font-size="9.5" text-anchor="middle" font-weight="600">权重改变</text><text x="260" y="142" fill="var(--muted)" font-size="10" text-anchor="middle">改上下文立即生效、可撤销；改权重持久，需要训练与版本管理</text></svg></div>
+<p class="l3-figure-caption">示意图（教学重绘）：前两者只改上下文，SFT（监督微调） 改权重</p>
 
 - 改系统提示：权重不变，改变当前条件。
 - RAG：把检索到的资料送进上下文，权重通常不变。
-- SFT：更新权重或适配器，改变模型对输入输出模式的倾向。
+- SFT（监督微调）：更新权重或适配器，改变模型对输入输出模式的倾向。
 - Mid-training：偏向继续学习目标领域或更长序列，名称与边界依训练方案而异。
 
 任务应该用哪种方法，要结合评估、成本与维护，不要求所有应用都微调。
@@ -684,7 +684,7 @@ y=[2.2,1.4]ᵀ
 ### 理解检查
 
 <details><summary>LoRA 是否不需要反向传播？</summary><p>仍需反向传播计算适配器梯度。冻结基础权重只是让它不被更新，不代表模型前向和必要的梯度计算消失。</p></details>
-<details><summary>LoRA 是训练阶段还是另一种目标函数？</summary><p>它主要是参数化与更新方式。可以结合 SFT 等目标，不能与“监督微调”当作互斥选项。</p></details>
+<details><summary>LoRA 是训练阶段还是另一种目标函数？</summary><p>它主要是参数化与更新方式。可以结合 SFT（监督微调） 等目标，不能与“监督微调”当作互斥选项。</p></details>
 
 来源：PDF 第 53–56 页，第 53 页矩阵关系已视觉核对。维度、参数比例和前向例子为教学补充；不依赖具体框架 API。
 
@@ -693,7 +693,7 @@ y=[2.2,1.4]ᵀ
 
 ### 1. 为什么示范好答案还不够？
 
-PDF 第 57–69 页。SFT 教模型模仿示范；偏好数据进一步表达“在同一提示下，两个候选哪个更符合目标”。
+PDF 第 57–69 页。SFT（监督微调） 教模型模仿示范；偏好数据进一步表达“在同一提示下，两个候选哪个更符合目标”。
 
 比如问：“给我推荐一种和泰迪熊一起做的活动。”
 
@@ -733,13 +733,13 @@ x：提示
 
 ### 5. “负例”不是把错误文字作为目标答案来模仿
 
-普通 SFT 如果直接把坏回答放在目标字段，会教模型模仿它。偏好优化把 winner 与 loser 的**关系**放入目标，形式不一样。
+普通 SFT（监督微调） 如果直接把坏回答放在目标字段，会教模型模仿它。偏好优化把 winner 与 loser 的**关系**放入目标，形式不一样。
 
-不过 SFT 的 [softmax 交叉熵](../../content/collections/cme295/basics.md#part-8)本身也会通过归一化压低非目标候选概率。因此“之前完全没有任何负信号”只能是课堂直觉说法，不能当作数学事实。
+不过 SFT（监督微调） 的 [softmax 交叉熵](../../content/collections/cme295/basics.md#part-8)本身也会通过归一化压低非目标候选概率。因此“之前完全没有任何负信号”只能是课堂直觉说法，不能当作数学事实。
 
 ### 6. 偏好数据不能修复所有错误
 
-课件第 63 页提醒：模型行为异常也可能是 SFT 数据质量问题。应先检查标签错误、分布不匹配、过度拒答或目标冲突。
+课件第 63 页提醒：模型行为异常也可能是 SFT（监督微调） 数据质量问题。应先检查标签错误、分布不匹配、过度拒答或目标冲突。
 
 偏好训练的评估应包含事实性、帮助性、格式约束与未见任务，而不只看训练集胜率。一个极其礼貌但事实错误的回答并没有因此完成任务。
 
@@ -796,7 +796,7 @@ RM 只是在有限标签上学习人的评价规律，可能学到“回答长�
 
 ### 5. 第二步：优化 policy
 
-policy πθ 通常从 SFT 模型初始化。给它提示，让它采样回答，再用冻结的奖励模型评分。
+policy πθ 通常从 SFT（监督微调） 模型初始化。给它提示，让它采样回答，再用冻结的奖励模型评分。
 
 常见直觉目标（最大化形式）：
 
@@ -899,7 +899,7 @@ m=0.5[ln2−ln0.5]=ln2≈0.6931
 
 | 方法 | 训练数据 | 主要目标 | 额外对象 |
 | --- | --- | --- | --- |
-| SFT | 期望回答 | 提高目标回答 token 似然 | 不必有 reference |
+| SFT（监督微调） | 期望回答 | 提高目标回答 token 似然 | 不必有 reference |
 | 奖励建模 | 偏好对 | 学习回答分数排序 | 一个 RM |
 | 标准离线 DPO | 固定偏好对 | 扩大相对参考的偏好 log 概率差 | reference |
 | 经典 PPO-RLHF | 策略采样＋奖励 | 优化受约束的期望奖励 | RM、reference、常见 value model |
@@ -1011,7 +1011,7 @@ PDF 第 125–131 页。课件对比固定示范上的密集监督与自身采�
 | 数据分布来源 | 前缀／回答由谁产生？ | 数据集、当前学生、旧策略 |
 | 信号密度 | 每个位置有目标，还是整段一个分数？ | token 分布、最终奖励 |
 
-课件将 SFT 称为 off-policy 的直觉对照；严格 RL 中 off-policy 还涉及行为策略与目标策略的关系。不能简单把所有“外部写的文本”都当成完整 RL 定义。
+课件将 SFT（监督微调） 称为 off-policy 的直觉对照；严格 RL 中 off-policy 还涉及行为策略与目标策略的关系。不能简单把所有“外部写的文本”都当成完整 RL 定义。
 
 ### 2. 蒸馏是什么？
 
@@ -1053,7 +1053,7 @@ KL(p||q)=H(p,q)−H(p)≈0.1927
 
 - **On-policy self-distillation：** 同一模型的教师分支获得额外答案或更有利的条件，对学生前缀提供监督。教师并不因名称“self”就无需冻结或目标隔离，防止学习目标退化需要具体设计。
 - **多教师：** 用不同擅长领域的教师提供信号，可能选择、加权或组合。简单平均冲突意见不保证能力叠加。
-- **跨阶段蒸馏：** 用较早 SFT 或 RL 检查点作教师，帮助当前模型保留旧能力，后面的端到端案例会再串起。
+- **跨阶段蒸馏：** 用较早 SFT（监督微调） 或 RL 检查点作教师，帮助当前模型保留旧能力，后面的端到端案例会再串起。
 
 这是训练期间迁移，不等于部署时一定同时运行多个教师。
 
@@ -1124,7 +1124,7 @@ PDF 第 132–164 页以技术报告中的训练流程讨论实际配方。课�
 
 不能只用“省 PAD”判断训练更好，文档完整性、边界、loss mask、位置规则与批次组成都影响效果。
 
-### 4. 阶段三：SFT 学期望回答行为
+### 4. 阶段三：SFT（监督微调） 学期望回答行为
 
 构造输入：“根据以下标签，哪只熊可以机洗并烘干？”以及正确、简短、有依据的输出。
 
@@ -1153,9 +1153,9 @@ PDF 第 132–164 页以技术报告中的训练流程讨论实际配方。课�
 
 **灾难性遗忘**可能发生：某一新任务变好，旧任务变差。例如代码反馈优化后，简洁中文回答或某领域问答下降。
 
-课件第 157–161 页用较早 SFT、reasoning RL 检查点作为教师，为当前学生提供跨阶段蒸馏信号。
+课件第 157–161 页用较早 SFT（监督微调）、reasoning RL 检查点作为教师，为当前学生提供跨阶段蒸馏信号。
 
-<div class="training-stages"><div><strong>早期 SFT 检查点</strong>保留指令行为的教师信号。</div><div><strong>较早 reasoning 检查点</strong>保留已学会的任务能力。</div><div><strong>当前学生</strong>结合新目标与保留信号训练，再用多维评测验证。</div></div>
+<div class="training-stages"><div><strong>早期 SFT（监督微调） 检查点</strong>保留指令行为的教师信号。</div><div><strong>较早 reasoning 检查点</strong>保留已学会的任务能力。</div><div><strong>当前学生</strong>结合新目标与保留信号训练，再用多维评测验证。</div></div>
 
 教师不是永久上线一起回答的多个模型。训练中的保留目标也有成本与冲突，不能保证能力逐阶段只增不减。
 
@@ -1192,13 +1192,13 @@ PDF 第 132–164 页以技术报告中的训练流程讨论实际配方。课�
 | 部分 | 学什么 | 监督信号 | 更新对象 |
 | --- | --- | --- | --- |
 | Pretraining | 广泛语言与代码模式 | 文本中的真实下一 token | 基础模型参数 |
-| SFT | 期望回答与指令行为 | 提示条件下的示范回答 | 全参数或适配器 |
+| SFT（监督微调） | 期望回答与指令行为 | 提示条件下的示范回答 | 全参数或适配器 |
 | Preference tuning | 同提示下谁更受偏好 | 偏好对；RM 或直接 DPO 目标 | RM／policy，各阶段不同 |
 | Reasoning | 可验证的问题解决表现 | 结果、测试或其他奖励 | policy |
 | Distillation | 匹配教师行为／分布 | 文本、logits 或 token 分布 | student |
 | Discussion | 组织以上环节并控制退化 | 多任务评价与保留目标 | 由训练阶段决定 |
 
-LoRA 是参数更新方式，不是另一个与 SFT 平行互斥的训练任务。Mid-training 是阶段组织，不能只凭名字推断其唯一目标。
+LoRA 是参数更新方式，不是另一个与 SFT（监督微调） 平行互斥的训练任务。Mid-training 是阶段组织，不能只凭名字推断其唯一目标。
 
 ### 2. 一条训练数据，四个问题
 
@@ -1213,13 +1213,13 @@ LoRA 是参数更新方式，不是另一个与 SFT 平行互斥的训练任务�
 
 ### 3. 快速自测
 
-<details><summary>题1：SFT 的提示 loss mask=0，是不是提示不参与计算？</summary><p>不是。提示仍影响回答表示，可通过回答损失产生梯度。loss mask 和 attention mask 控制不同对象。</p></details>
+<details><summary>题1：SFT（监督微调） 的提示 loss mask=0，是不是提示不参与计算？</summary><p>不是。提示仍影响回答表示，可通过回答损失产生梯度。loss mask 和 attention mask 控制不同对象。</p></details>
 <details><summary>题2：4096×4096矩阵用r=8的LoRA，训练多少新增参数？</summary><p>A与B合计8×4096+4096×8=65,536，为16,777,216的0.390625%。不意味着全部显存同比减少。</p></details>
 <details><summary>题3：RM给winner 102分、loser 100分，是否比2分、0分更有偏好把握？</summary><p>在Bradley–Terry分差模型里相同，两者差都是2，偏好概率约0.8808。</p></details>
-<details><summary>题4：标准DPO是不是把winner当SFT样本、丢掉loser？</summary><p>不是。它同时利用两个回答相对reference的log概率差，丢掉loser会改变目标。</p></details>
+<details><summary>题4：标准DPO是不是把winner当SFT（监督微调）样本、丢掉loser？</summary><p>不是。它同时利用两个回答相对reference的log概率差，丢掉loser会改变目标。</p></details>
 <details><summary>题5：一组奖励全为1，能直接说policy不需要再训练吗？</summary><p>不能。只能说本组在这种相对优势构造下缺少区分信号，其他题、监督目标和能力仍可能需要改进。</p></details>
 <details><summary>题6：学生KL接近教师，是否已经证明事实正确？</summary><p>没有。教师也会错，蒸馏需要独立任务评价，不能只看分布接近。</p></details>
-<details><summary>题7：SFT以后为什么还可能有知识截止与幻觉问题？</summary><p>行为适配不等于得到实时、完整、精确的知识库。提示、检索、数据更新和事实核对仍各有作用。</p></details>
+<details><summary>题7：SFT（监督微调）以后为什么还可能有知识截止与幻觉问题？</summary><p>行为适配不等于得到实时、完整、精确的知识库。提示、检索、数据更新和事实核对仍各有作用。</p></details>
 
 ### 4. 英文自动字幕中的误识别
 
@@ -1240,7 +1240,7 @@ LoRA 是参数更新方式，不是另一个与 SFT 平行互斥的训练任务�
 
 - 预训练不保证知识真实；更多重复数据不保证持续收益。
 - Teacher forcing让训练并行，不把推理变成一次生成整句。
-- SFT不必更新全部权重；LoRA也仍需要梯度计算。
+- SFT（监督微调）不必更新全部权重；LoRA也仍需要梯度计算。
 - 人类／AI偏好标签与可验证正确性是不同来源。
 - RM分数不是最终真理，KL约束也不保证免疫reward hacking。
 - DPO目标不是“每一步两条答案绝对概率必然一升一降”。

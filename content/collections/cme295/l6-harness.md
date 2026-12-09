@@ -22,7 +22,7 @@ PDF第107–123页，ReAct = Reason + Act：观察当前信息、规划下一步
 
 <div class="flow"><span class="chip">输入目标</span><span class="arrow">→ 观察 → 计划 →</span><span class="chip">提议与授权</span><span class="arrow">→ 执行 →</span><span class="chip">结果与验证 → 继续或停止</span></div>
 
-并不要求把完整隐藏推理轨迹展示给用户；界面可给简短计划、工具记录和可核实结果。也不保证所有模型都通过同一SFT配方学习这一循环。
+并不要求把完整隐藏推理轨迹展示给用户；界面可给简短计划、工具记录和可核实结果。也不保证所有模型都通过同一SFT（监督微调）配方学习这一循环。
 
 ## 3. 温控例子：区分设定值与真实室温
 

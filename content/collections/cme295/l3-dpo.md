@@ -3,7 +3,7 @@ slug: l3-dpo
 title: DPO：直接用偏好对训练语言模型
 collection: cme295
 lecture: 3
-description: 从相对参考模型的概率比理解 DPO 目标，说明它与 SFT、奖励建模及在线策略优化的区别。
+description: 从相对参考模型的概率比理解 DPO 目标，说明它与 SFT（监督微调）、奖励建模及在线策略优化的区别。
 order: 80
 kind: lesson
 status: published
@@ -66,7 +66,7 @@ m=0.5[ln2−ln0.5]=ln2≈0.6931
 
 | 方法 | 训练数据 | 主要目标 | 额外对象 |
 | --- | --- | --- | --- |
-| SFT | 期望回答 | 提高目标回答 token 似然 | 不必有 reference |
+| SFT（监督微调） | 期望回答 | 提高目标回答 token 似然 | 不必有 reference |
 | 奖励建模 | 偏好对 | 学习回答分数排序 | 一个 RM |
 | 标准离线 DPO | 固定偏好对 | 扩大相对参考的偏好 log 概率差 | reference |
 | 经典 PPO-RLHF | 策略采样＋奖励 | 优化受约束的期望奖励 | RM、reference、常见 value model |

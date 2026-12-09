@@ -84,6 +84,6 @@ KL(Sθ∥T)=E_a~Sθ[lnSθ(a)−lnT(a)]
 ## 理解检查
 
 <details><summary>教师在错误前缀后继续给合理下一词，说明这个前缀正确吗？</summary><p>不说明。条件预测可以在错误前提下仍流畅续写，局部反馈不自动等于全局逻辑审核。</p></details>
-<details><summary>把学生生成的文本拿去做SFT，就等于reverse-KL蒸馏吗？</summary><p>不等于。还要定义教师目标、分布方向、采样与求导方式。只模仿文本与匹配分布是不同目标。</p></details>
+<details><summary>把学生生成的文本拿去做SFT（监督微调），就等于reverse-KL蒸馏吗？</summary><p>不等于。还要定义教师目标、分布方向、采样与求导方式。只模仿文本与匹配分布是不同目标。</p></details>
 
 来源：PDF第111–134页。固定前缀梯度说明与二分类KL为教学补充。

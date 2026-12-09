@@ -15,13 +15,13 @@ tags: [复习, Training, 术语]
 | 部分 | 学什么 | 监督信号 | 更新对象 |
 | --- | --- | --- | --- |
 | Pretraining | 广泛语言与代码模式 | 文本中的真实下一 token | 基础模型参数 |
-| SFT | 期望回答与指令行为 | 提示条件下的示范回答 | 全参数或适配器 |
+| SFT（监督微调） | 期望回答与指令行为 | 提示条件下的示范回答 | 全参数或适配器 |
 | Preference tuning | 同提示下谁更受偏好 | 偏好对；RM 或直接 DPO 目标 | RM／policy，各阶段不同 |
 | Reasoning | 可验证的问题解决表现 | 结果、测试或其他奖励 | policy |
 | Distillation | 匹配教师行为／分布 | 文本、logits 或 token 分布 | student |
 | Discussion | 组织以上环节并控制退化 | 多任务评价与保留目标 | 由训练阶段决定 |
 
-LoRA 是参数更新方式，不是另一个与 SFT 平行互斥的训练任务。Mid-training 是阶段组织，不能只凭名字推断其唯一目标。
+LoRA 是参数更新方式，不是另一个与 SFT（监督微调） 平行互斥的训练任务。Mid-training 是阶段组织，不能只凭名字推断其唯一目标。
 
 ## 2. 一条训练数据，四个问题
 
@@ -36,13 +36,13 @@ LoRA 是参数更新方式，不是另一个与 SFT 平行互斥的训练任务�
 
 ## 3. 快速自测
 
-<details><summary>题1：SFT 的提示 loss mask=0，是不是提示不参与计算？</summary><p>不是。提示仍影响回答表示，可通过回答损失产生梯度。loss mask 和 attention mask 控制不同对象。</p></details>
+<details><summary>题1：SFT（监督微调） 的提示 loss mask=0，是不是提示不参与计算？</summary><p>不是。提示仍影响回答表示，可通过回答损失产生梯度。loss mask 和 attention mask 控制不同对象。</p></details>
 <details><summary>题2：4096×4096矩阵用r=8的LoRA，训练多少新增参数？</summary><p>A与B合计8×4096+4096×8=65,536，为16,777,216的0.390625%。不意味着全部显存同比减少。</p></details>
 <details><summary>题3：RM给winner 102分、loser 100分，是否比2分、0分更有偏好把握？</summary><p>在Bradley–Terry分差模型里相同，两者差都是2，偏好概率约0.8808。</p></details>
-<details><summary>题4：标准DPO是不是把winner当SFT样本、丢掉loser？</summary><p>不是。它同时利用两个回答相对reference的log概率差，丢掉loser会改变目标。</p></details>
+<details><summary>题4：标准DPO是不是把winner当SFT（监督微调）样本、丢掉loser？</summary><p>不是。它同时利用两个回答相对reference的log概率差，丢掉loser会改变目标。</p></details>
 <details><summary>题5：一组奖励全为1，能直接说policy不需要再训练吗？</summary><p>不能。只能说本组在这种相对优势构造下缺少区分信号，其他题、监督目标和能力仍可能需要改进。</p></details>
 <details><summary>题6：学生KL接近教师，是否已经证明事实正确？</summary><p>没有。教师也会错，蒸馏需要独立任务评价，不能只看分布接近。</p></details>
-<details><summary>题7：SFT以后为什么还可能有知识截止与幻觉问题？</summary><p>行为适配不等于得到实时、完整、精确的知识库。提示、检索、数据更新和事实核对仍各有作用。</p></details>
+<details><summary>题7：SFT（监督微调）以后为什么还可能有知识截止与幻觉问题？</summary><p>行为适配不等于得到实时、完整、精确的知识库。提示、检索、数据更新和事实核对仍各有作用。</p></details>
 
 ## 4. 英文自动字幕中的误识别
 
@@ -63,7 +63,7 @@ LoRA 是参数更新方式，不是另一个与 SFT 平行互斥的训练任务�
 
 - 预训练不保证知识真实；更多重复数据不保证持续收益。
 - Teacher forcing让训练并行，不把推理变成一次生成整句。
-- SFT不必更新全部权重；LoRA也仍需要梯度计算。
+- SFT（监督微调）不必更新全部权重；LoRA也仍需要梯度计算。
 - 人类／AI偏好标签与可验证正确性是不同来源。
 - RM分数不是最终真理，KL约束也不保证免疫reward hacking。
 - DPO目标不是“每一步两条答案绝对概率必然一升一降”。
