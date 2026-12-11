@@ -12,7 +12,7 @@ tags: [DPO, Reference model, Preference optimization]
 
 ## 1. 为什么要有 DPO？
 
-PDF 第 87–90 页。经典 RLHF 往往要训练 RM，再进行策略优化，工程与调参较复杂。DPO（Direct Preference Optimization）通过重新表达偏好目标，直接在偏好对上优化语言模型，不必单独拟合一个显式奖励模型。
+PDF 第 87–90 页。经典 RLHF（基于人类反馈的强化学习）往往要训练 RM，再进行策略优化，工程与调参较复杂。DPO（Direct Preference Optimization）通过重新表达偏好目标，直接在偏好对上优化语言模型，不必单独拟合一个显式奖励模型。
 
 **不是“不需要 reference”**，标准 DPO 仍以冻结参考模型的回答概率作为基准。不是“没有 reward model，所以可以没有偏好标签”。
 

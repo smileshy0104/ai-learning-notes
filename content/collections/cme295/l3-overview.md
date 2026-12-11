@@ -39,7 +39,7 @@ tags: [Lecture 3, LLM training, 学习路线]
 | Supervised finetuning | 41–52 | [SFT（监督微调）](l3-sft.html) |
 | 参数高效微调 | 53–56 | [LoRA](l3-lora.html) |
 | Preference tuning：数据与采集 | 57–69 | [偏好数据](l3-preferences.html) |
-| Reward modeling 与 RLHF | 70–86 | [奖励模型与 RLHF](l3-rlhf.html) |
+| Reward modeling 与 RLHF（基于人类反馈的强化学习） | 70–86 | [奖励模型与 RLHF（基于人类反馈的强化学习）](l3-rlhf.html) |
 | DPO 与方法比较 | 87–90 | [DPO](l3-dpo.html) |
 | Reasoning：验证、组内比较、GRPO 直觉 | 91–124 | [推理训练](l3-reasoning.html) |
 | Distillation：On-policy 与变体 | 125–131 | [蒸馏](l3-distillation.html) |
@@ -66,4 +66,4 @@ tags: [Lecture 3, LLM training, 学习路线]
 - **信号落在哪？** 每个 token、回答部分、整条序列，还是偏好对？
 - **如何验证？** 训练损失、独立验证集、任务测试、事实核对各不相同。
 
-用这四问对照每个阶段，比只记 Pretrain、SFT（监督微调）、RLHF、GRPO 的缩写更有用。
+用这四问对照每个阶段，比只记 Pretrain、SFT（监督微调）、RLHF（基于人类反馈的强化学习）、GRPO 的缩写更有用。

@@ -14,7 +14,7 @@ tags: [PPO, Value function, Advantage, GAE, Clipping]
 
 PDF第41–58页。PPO = Proximal Policy Optimization，常用价值估计降低反馈噪声，并用代理目标控制单批优化中某些方向的激励。
 
-原始PPO论文存在多种形式，LLM中的KL与价值实现也有不同约定。本文先讲最常见的clipped surrogate，不把特定RLHF配方等同于所有PPO。
+原始PPO论文存在多种形式，LLM中的KL与价值实现也有不同约定。本文先讲最常见的clipped surrogate，不把特定RLHF（基于人类反馈的强化学习）配方等同于所有PPO。
 
 ## 2. V、Q与A先分别定义
 

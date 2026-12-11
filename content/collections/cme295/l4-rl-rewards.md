@@ -3,7 +3,7 @@ slug: l4-rl-rewards
 title: RL与奖励：Token怎样成为动作？
 collection: cme295
 lecture: 4
-description: 从状态、动作、策略、回报的定义开始，对照LLM的token与完整回答，区分RLHF和RLVR。
+description: 从状态、动作、策略、回报的定义开始，对照LLM的token与完整回答，区分RLHF（基于人类反馈的强化学习）和RLVR。
 order: 20
 kind: lesson
 status: published
@@ -47,7 +47,7 @@ R(x,y)：给它评分
 
 ## 3. 两类奖励来源
 
-### RLHF：通过偏好数据学习奖励
+### RLHF（基于人类反馈的强化学习）：通过偏好数据学习奖励
 
 人类比较同提示下两条回答，用[Bradley–Terry](l3-rlhf.html)训练RM，再让RM评价新的采样。策略训练时通常不必让人逐条实时打分。
 
@@ -79,7 +79,7 @@ RL with Verifiable Rewards。用答案校验、程序测试等规则判断任务
 
 ## 理解检查
 
-<details><summary>没有人类现场打分，还可以叫RLHF吗？</summary><p>经典两阶段RLHF先用人类偏好训练RM，之后冻结RM评价采样。HF说明反馈来源，不要求人实时进入每次更新。</p></details>
+<details><summary>没有人类现场打分，还可以叫RLHF（基于人类反馈的强化学习）吗？</summary><p>经典两阶段RLHF（基于人类反馈的强化学习）先用人类偏好训练RM，之后冻结RM评价采样。HF说明反馈来源，不要求人实时进入每次更新。</p></details>
 <details><summary>为什么“RLVR是确定的验证”不等于“奖励绝对正确”？</summary><p>一个有缺陷的程序也可以稳定地输出错误评分。确定性描述可重复执行，不描述验证规则是否完整。</p></details>
 
 来源：PDF第12–26页；三token概率例子为教学构造。
