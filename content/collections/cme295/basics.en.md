@@ -4,7 +4,7 @@ title: "The basic toolbox: how a model learns"
 collection: cme295
 lecture: 1
 lang: en
-description: "14 fundamentals, each with a worked example you can recompute by hand (intermediate values and shape checks included), through one forward pass, backward pass and update."
+description: "Follow a teddy bear example from scoring words and measuring loss to adjusting a weight and making a fresh prediction."
 order: 20
 kind: lesson
 status: published
@@ -12,187 +12,308 @@ tags: ["Forward pass", "Gradient", "Loss"]
 ---
 
 <section id="basics" class="switch">
-<div class="tag">Basic toolbox · supplementary, not a slide chapter; every concept comes with an example you can work through by hand, including intermediate values and shape checks</div>
-
-<p>Every section follows the same pattern: a <strong>definition</strong>, then <strong>why it is needed</strong>, then the <strong>numbers of this example</strong> worked through step by step with intermediate values and shapes. All examples share one task: a 4-word vocabulary (cute, soft, reading, is), the network compresses “teddy bear” into h = [0.5, −0.3], and it must predict the next word, whose correct answer is “cute”.</p>
-<p>How to read it: <strong>every example can be recomputed with paper and pencil</strong>. If a step does not match, check the shapes first (concept 1) and whether you missed the ReLU (concept 5); those are the most common hand-calculation slips.</p>
-<div class="flow"><span class="chip">h = [0.5, −0.3]</span><span class="arrow">→ linear layer →</span><span class="chip">4 scores z</span><span class="arrow">→ softmax →</span><span class="chip">4 probabilities p</span><span class="arrow">→ cross-entropy →</span><span class="chip">loss L</span><span class="arrow">→ backward →</span><span class="chip">gradients</span><span class="arrow">→ update →</span><span class="chip">new W</span></div>
+<div class="tag">Lecture 1 supplement · Machine learning basics</div>
+<p><strong>“The teddy bear is ___.” What would you put in the blank?</strong> Both “soft” and “cute” make sense. Suppose the training text says “The teddy bear is cute.” We show the model “The teddy bear is” and keep the next word, “cute”, as the <strong>target</strong> to check against. The input and its target form one training example.</p>
+<p>The model initially gives “soft” the highest probability. We want it to give “cute” a higher probability next time it sees this prefix. <strong>What exactly has to change inside the model?</strong></p>
+<div class="learning-steps">
+<a href="#part-4"><strong>① Forward pass</strong>What is the prediction?<span>cute 31.3%</span></a>
+<a href="#part-8"><strong>② Loss</strong>How far off is it?<span>Loss 1.163</span></a>
+<a href="#part-10"><strong>③ Backward pass</strong>Which way for one weight?<span>Negative slope, raise it</span></a>
+<a href="#part-11"><strong>④ Update</strong>Save the new weight<span>1.0000 → 1.6875</span></a>
+</div>
+<p>Predict again to see what improved. On a first read, try <a href="#part-16">comparing the predictions</a>, then follow the steps above. Skip optional details for now. Concepts 11–14 cover what happens when we repeat the process.</p>
+<p class="def"><strong>This is a worked teaching example.</strong> A token is a unit of text that the model predicts. Assume a vocabulary of 4 tokens, “cute”, “soft”, “reading” and “is”, in that order. The tokenisation, weights, vectors and predictions are synthetic. We round only for display. The symbol ≈ means approximately equal.</p>
 
 <h2 id="part-2">Concept 1: tensors, vectors, matrices and shapes</h2>
-<p class="def"><strong>Definition:</strong> a scalar is one number, a vector a list of numbers, a matrix a 2-D table of numbers, and a tensor their higher-dimensional generalisation. A <strong>shape</strong> says how many numbers each dimension holds, written (rows, columns). Matrix multiplication requires the left matrix’s column count to equal the right matrix’s row count.</p>
-<p><strong>Why it is needed:</strong> every operation in a neural network is a multiplication between such shapes. Only by tracking shapes can you tell what a step actually computes and how large its result should be.</p>
-<div class="math">The shape chain here: h (1, 2) → W (2, 4) → z (1, 4) → p (1, 4)<br>Rule: the left matrix’s <strong>2 columns</strong> must equal the right matrix’s <strong>2 rows</strong>; the result is (left rows, right columns) = (1, 4)</div>
+<p id="vector-components"><strong>What does each number in a vector do?</strong> Suppose an apple and a banana both score 0.8 for sweetness. Sweetness alone tells us nothing about their difference in texture. Add a score for firmness and we can tell them apart.</p>
+<div class="math">Illustrative scores in the order [sweetness, firmness]<br>Apple　[0.8, 0.9]　　Banana　[0.8, 0.2]<br>The first numbers match. The second tells us the apple is firmer.</div>
+<p>An ordered list of numbers is a <strong>vector</strong>. Each number is a <strong>component</strong>. We use 2 components per fruit, so each vector is 2-dimensional. Components let us retain different pieces of information and combine them as needed later.</p>
+<p><strong>Back to “The teddy bear is”.</strong> Earlier layers summarise the prefix in a vector called a <strong>hidden state</strong>, denoted by h. We take these numbers as given.</p>
+<div class="math">h = [0.5, −0.3]<br>h₁ = 0.5　component 1<br>h₂ = −0.3　component 2</div>
+<p>The subscript selects an entry in the vector. We assigned the meanings “sweetness” and “firmness” ourselves. A model can learn to spread one feature across several components and use a single component in several features. This is a <strong>distributed representation</strong>. The number −0.3 alone cannot tell us whether it represents “soft” or “less cute”.</p>
+<p><strong>How does the next layer use the components?</strong> The final layer has a scoring table W. Each column corresponds to a candidate word and each row to a component of h. Each entry is a <strong>weight</strong> that controls how that component affects the word’s score. Start with the “cute” column.</p>
+<div class="table-wrap"><table><thead><tr><th>W</th><th>cute (col 1)</th><th>soft (col 2)</th><th>reading (col 3)</th><th>is (col 4)</th></tr></thead><tbody><tr><th scope="row">row 1 (multiplied by 0.5 of h)</th><td>1.0</td><td>0.5</td><td>−0.5</td><td>0.0</td></tr><tr><th scope="row">row 2 (multiplied by −0.3 of h)</th><td>0.2</td><td>−1.0</td><td>0.3</td><td>0.1</td></tr></tbody></table></div>
+<div class="math">Feature 1 × top entry　0.5 × 1.0 = 0.500<br>Feature 2 × bottom entry　(−0.3) × 0.2 = −0.060<br>Add the contributions　0.500 − 0.060 = 0.440</div>
+<p>Multiplying matching entries and adding the products gives a <strong>dot product</strong>. The score for “cute” is 0.440. Use the same h for the next column. Collecting all 4 results gives the score vector z.</p>
+<details><summary>Try it · If only h₂ changes from −0.3 to 0, will “cute” or “soft” rank higher?</summary>
+<p>Keep h₁ = 0.5 and all of W fixed. Look at row 2. “Cute” multiplies h₂ by 0.2 and “soft” multiplies it by −1.0. One coefficient is positive and the other is negative.</p>
+<div class="math">Originally h₂ = −0.3<br>cute　0.5 × 1.0 − 0.3 × 0.2 = 0.440<br>soft　0.5 × 0.5 + (−0.3) × (−1.0) = 0.550<br><br>With h₂ = 0, only component 1 contributes<br>cute　0.5 × 1.0 + 0 × 0.2 = 0.500<br>soft　0.5 × 0.5 + 0 × (−1.0) = 0.250</div>
+<p>“Cute” takes the lead. Increasing one component moves two scores in opposite directions. <strong>The component supplies a number. The next layer’s weights determine how to use it.</strong> This change is just for comparison. We keep the original h elsewhere.</p>
+</details>
+<details id="component-mix"><summary>Self-attention · Why do 3 positions with 2 components each produce just 2 numbers?</summary>
+<p>Take the <a href="attention.html#one-query">worked attention example</a>. Write each position’s value vector in one row, beside its attention weight. <strong>Read across a row</strong> to see which components share a weight. <strong>Read down a column</strong> and add the weighted contributions to obtain one output component.</p>
+<div class="table-wrap"><table class="component-table"><thead><tr><th scope="col">Position</th><th scope="col">Weight</th><th scope="col">Component 1</th><th scope="col">Component 2</th></tr></thead><tbody>
+<tr><th scope="row">teddy bear</th><td>0.4011</td><td>1</td><td>0</td></tr>
+<tr><th scope="row">cute</th><td>0.1978</td><td>0</td><td>2</td></tr>
+<tr><th scope="row">reading</th><td>0.4011</td><td>1</td><td>1</td></tr>
+<tr class="selected"><th scope="row" colspan="2">Weighted sums</th><td>≈ 0.802</td><td>≈ 0.797</td></tr>
+</tbody></table></div>
+<div class="math">Component 1　0.4011 × 1 + 0.1978 × 0 + 0.4011 × 1 ≈ 0.802<br>Component 2　0.4011 × 0 + 0.1978 × 2 + 0.4011 × 1 ≈ 0.797</div>
+<p>One query uses 3 weights to combine 3 rows and keeps the 2 value columns. The shapes are (1, 3) × (3, 2) → (1, 2). An extra position would need another weight. As long as each position supplies 2 components, the result still has 2 numbers.</p>
+</details>
+<p class="def"><strong>How do you read a shape?</strong> A single number like 0.440 is a scalar, a list like h is a vector, and a two-dimensional table like W is a matrix. All are tensors. Shape records the length of each axis. We lay h out in 1 row and 2 columns, written (1, 2). Here square brackets hold values and parentheses describe shapes.</p>
+<div class="math">h (1, 2) × W (2, 4) → z (1, 4)<br>The inner 2s have to match so the entries pair up. The outer 1 and 4 mean that 1 input gets 4 scores.</div>
+<details><summary>Try it · Why does “soft” score higher? Check all 4 columns</summary>
+<p>The bottom weight in the second column is −1.0. Multiplying it by −0.3 adds 0.300, enough for “soft” to take the lead.</p>
+<div class="math">z(cute) = 0.5 × 1.0 + (−0.3) × 0.2 = 0.500 − 0.060 = 0.440　← col 1: top 1.0, bottom 0.2<br>z(soft) = 0.5 × 0.5 + (−0.3) × (−1.0) = 0.250 + 0.300 = 0.550　← col 2: top 0.5, bottom −1.0<br>z(reading) = 0.5 × (−0.5) + (−0.3) × 0.3 = −0.250 − 0.090 = −0.340　← col 3: top −0.5, bottom 0.3<br>z(is) = 0.5 × 0.0 + (−0.3) × 0.1 = 0.000 − 0.030 = −0.030　← col 4: top 0.0, bottom 0.1<br>Shape check: 1 row on the left → 1 row in the result; 4 columns on the right → 4 columns in the result, so z is (1, 4)</div>
+</details>
+<details><summary>Optional · Do we need more weights for a batch of inputs?</summary>
 <div class="table-wrap"><table><thead><tr><th>Object</th><th>Shape</th><th>Reading</th><th>Elements</th></tr></thead><tbody><tr><th scope="row">learning rate η = 2</th><td>()</td><td>a scalar, no dimensions</td><td>1</td></tr><tr><th scope="row">hidden state h</th><td>(2)</td><td>a length-2 vector; as (1, 2) it means “1 row, 2 columns”</td><td>2</td></tr><tr><th scope="row">weights W</th><td>(2, 4)</td><td>2 rows and 4 columns, one column per word</td><td>8</td></tr><tr><th scope="row">a batch of 32 inputs</th><td>(32, 2)</td><td>dimension 0 is the sample, dimension 1 the features</td><td>64</td></tr><tr><th scope="row">4 scores for each of 32 inputs</th><td>(32, 4)</td><td>one row per sample</td><td>128</td></tr><tr><th scope="row">attention scores</th><td>(32, 4, 4)</td><td>batch 32 × 4 positions × 4 positions</td><td>512</td></tr></tbody></table></div>
 <div class="math">Elements = product of the dimensions: () → 1; (2) → 2; (2, 4) → 8; (32, 2) → 64; (32, 4) → 128; (32, 4, 4) → 512<br>Each extra dimension adds one more index and one more factor: a scalar has no index, a vector one, a matrix two, a 3-D tensor three</div>
-<p><strong>Example (working the shape chain through):</strong> h (1, 2) = [0.5, −0.3], and W is (2, 4): one column per word. Lay the 8 numbers of W out by row and column first, so every number has a name:</p>
-<div class="table-wrap"><table><thead><tr><th>W</th><th>cute (col 1)</th><th>soft (col 2)</th><th>reading (col 3)</th><th>is (col 4)</th></tr></thead><tbody><tr><th scope="row">row 1 (multiplied by 0.5 of h)</th><td>1.0</td><td>0.5</td><td>−0.5</td><td>0.0</td></tr><tr><th scope="row">row 2 (multiplied by −0.3 of h)</th><td>0.2</td><td>−1.0</td><td>0.3</td><td>0.1</td></tr></tbody></table></div>
-<p>To get z for a word, take <strong>the two numbers in that word’s column, top to bottom</strong>, multiply them by 0.5 and −0.3 of h, and add the two products:</p>
-<div class="math">z(cute) = 0.5 × 1.0 + (−0.3) × 0.2 = 0.500 − 0.060 = 0.440　← col 1: top 1.0, bottom 0.2<br>z(soft) = 0.5 × 0.5 + (−0.3) × (−1.0) = 0.250 + 0.300 = 0.550　← col 2: top 0.5, bottom −1.0<br>z(reading) = 0.5 × (−0.5) + (−0.3) × 0.3 = −0.250 − 0.090 = −0.340　← col 3: top −0.5, bottom 0.3<br>z(is) = 0.5 × 0.0 + (−0.3) × 0.1 = 0.000 − 0.030 = −0.030　← col 4: top 0.0, bottom 0.1<br>Shape check: 1 row on the left → 1 row in the result; 4 columns on the right → 4 columns in the result, so z is (1, 4)</div>
 <p class="small muted">Only this one sample is worked here; the second sample h⁽²⁾ = [1.0, 0.2] appears in the batch=2 example below. Samples carry a superscript index because h₁ / h₂ in concept 9 mean the 1st and 2nd component of h, which is a different thing.</p>
-<p>Every element is “the 2 numbers in this row of the left matrix” multiplied pairwise by “the 2 numbers in this column of the right matrix” and summed. Left columns must equal right rows because the pairing is <strong>one to one</strong>: the 2 numbers of h match the 2 numbers of each column of W, no more and no fewer.</p>
 <p>A batch just does the same thing 32 times, with a leading 32 added to the shape:</p>
 <div class="math">h_batch (32, 2) × W (2, 4) → z (32, 4)<br>multiplications 32 × 4 × 2 = 256, additions 32 × 4 = 128<br>the parameter count is still 2 × 4 = 8 — a batch adds computation, not parameters</div>
 <p>Shrink the batch to 2 and the whole matrix can be written out: row 1 of H (2, 2) is h⁽¹⁾ = [0.5, −0.3] (the h above), row 2 is a new sample h⁽²⁾ = [1.0, 0.2].</p>
 <div class="table-wrap"><table><thead><tr><th>sample</th><th>this row of h</th><th>z(cute)</th><th>z(soft)</th><th>z(reading)</th><th>z(is)</th></tr></thead><tbody><tr><th scope="row">1st</th><td>[0.5, −0.3]</td><td>0.440</td><td>0.550</td><td>−0.340</td><td>−0.030</td></tr><tr><th scope="row">2nd</th><td>[1.0, 0.2]</td><td>1.040</td><td>0.300</td><td>−0.440</td><td>0.020</td></tr></tbody></table></div>
 <div class="math">The 2nd row by hand: 1.0 × 1.0 + 0.2 × 0.2 = 1.040　1.0 × 0.5 + 0.2 × (−1.0) = 0.300<br>1.0 × (−0.5) + 0.2 × 0.3 = −0.440　1.0 × 0.0 + 0.2 × 0.1 = 0.020<br>Shapes: H (2, 2) × W (2, 4) → Z (2, 4); 2 × 4 × 2 = 16 multiplications, 2 × 4 = 8 additions</div>
-<p>Two things to notice: <strong>rows do not affect each other</strong> — no number in the 2nd result uses 0.5 or −0.3; and <strong>there is only one W</strong> — both samples multiply the same W. So growing the batch from 2 to 32 leaves the parameter count at 8 and only changes the number of result rows.</p>
+<p>Each row uses its own input and the shared W. More samples add rows of computation. W still has 8 entries.</p>
+</details>
+<details><summary>Optional · Shape errors, transposes, inner and outer products</summary>
 <p><strong>What a wrong shape looks like:</strong> write W as (3, 4) and the first column holds 3 numbers while h has only 2:</p>
 <div class="math">0.5 × 1.0 + (−0.3) × 0.2 + <strong>?</strong>　← a third pair of factors should be here, but h has no third number, so the expression cannot even be written down</div>
 <p>Conversely, do not write (1, 4) as (4, 1): same numbers, different shape, and multiplying by another matrix gives a completely different result. Take the same z = [0.440, 0.550, −0.340, −0.030]:</p>
+<p>The superscript ᵀ means transpose, which swaps rows and columns.</p>
 <div class="math">As a column vector, zᵀ (4, 1) = Wᵀ (4, 2) × hᵀ (2, 1): 0.5 × 1.0 + (−0.3) × 0.2 = 0.440<br>same value as z(cute), just stacked vertically; row 1 of Wᵀ is [1.0, 0.2], exactly column 1 of W</div>
 <div class="math">Row vector × column vector: (1, 4) × (4, 1) → (1, 1), a single number<br>0.440² + 0.550² + (−0.340)² + (−0.030)² = 0.1936 + 0.3025 + 0.1156 + 0.0009 = 0.6126</div>
 <div class="math">Column vector × row vector: (4, 1) × (1, 4) → (4, 4), 16 numbers (an outer product; each cell multiplies two components of z)<br>row 1: 0.1936　0.2420　−0.1496　−0.0132<br>row 2: 0.2420　0.3025　−0.1870　−0.0165<br>row 3: −0.1496　−0.1870　0.1156　0.0102<br>row 4: −0.0132　−0.0165　0.0102　0.0009</div>
 <p>The same 4 numbers, and simply swapping the order turns 1 result into 16. A matrix is not “a bag of numbers”: <strong>the shape and the ordering are themselves information</strong>. One aside: the outer product’s diagonal sums to 0.1936 + 0.3025 + 0.1156 + 0.0009 = 0.6126, exactly the inner product.</p>
-<div class="math">The same rule in attention: Q (4, 8) × Kᵀ (8, 4) → (4, 4), i.e. “a score for each of 4 positions against each of 4 positions”; then × V (4, 8) → (4, 8), turning scores back into 8-dim representations.<br>With batch=32 every dimension gains a leading 32: (32, 4, 8) × (32, 8, 4) → (32, 4, 4)</div>
+</details>
+<details><summary>Optional · Revisit three-dimensional shapes after studying attention</summary>
+<p>In one attention head, queries Q (4, 8) times transposed keys Kᵀ (8, 4) give position scores (4, 4). After scaling, any masking and row-wise softmax, multiply the weights by values V (4, 8) to get (4, 8).</p>
 <p>In three dimensions, first name what each index means, then apply the same rule:</p>
 <div class="table-wrap"><table><thead><tr><th>shape</th><th>dimension 0</th><th>dimension 1</th><th>dimension 2</th><th>elements</th></tr></thead><tbody><tr><th scope="row">(32, 2)</th><td>32 samples</td><td>2 features</td><td>—</td><td>64</td></tr><tr><th scope="row">(32, 4, 8)</th><td>32 samples</td><td>4 positions</td><td>8-dim representation</td><td>1024</td></tr><tr><th scope="row">(32, 4, 4)</th><td>32 samples</td><td>4 query positions</td><td>4 attended positions</td><td>512</td></tr></tbody></table></div>
 <div class="math">(32, 4, 8) × (32, 8, 4) → (32, 4, 4): the inner 8 must match and the two 32s must be equal<br>the batch dimension is not multiplied; it just runs (4, 8) × (8, 4) once per sample<br>multiplications 32 × 4 × 4 × 8 = 4096 — the 512 elements times “8 pairs each”</div>
-<p><strong>The easiest trap:</strong> if W is written as (3, 4), then (1, 2) × (3, 4) is undefined — left columns 2 ≠ right rows 3. An error saying “shapes (1,2) and (3,4) cannot be multiplied” means exactly this, not “the data is wrong”.</p>
+</details>
 
 <h2 id="part-3">Concept 2: parameters and hyperparameters</h2>
-<p class="def"><strong>Definition:</strong> <strong>parameters</strong> are the numbers training updates automatically (weights, biases). <strong>Hyperparameters</strong> are chosen in advance by a person; training does not change them.</p>
-<p><strong>Why it is needed:</strong> without the distinction you cannot tell what to tune yourself and what the model will learn.</p>
-<div class="table-wrap"><table><thead><tr><th>Kind</th><th>In this example</th><th>In a real model</th><th>Decided by</th></tr></thead><tbody><tr><th>parameters</th><td>the 8 numbers of W</td><td>all weight matrices, up to hundreds of billions</td><td>updated by training</td></tr><tr><th>hyperparameters</th><td>learning rate η = 2, hidden size 2, vocabulary 4</td><td>layers, d_model, heads, learning rate</td><td>chosen in advance</td></tr></tbody></table></div>
-<div class="math">Count the parameters here: W is (2, 4) → 2×4 = 8; adding a bias b (4) → 4 more; 12 in total<br>There are only 3 hyperparameters: learning rate η = 2, hidden size 2, vocabulary 4</div>
-<div class="math">A slightly larger network: 2 inputs → 4 hidden → 4 outputs<br>(2→4): 2×4 + 4 = 12　(4→4): 4×4 + 4 = 20　32 in total<br>Replace the output layer with d_model = 512 and a vocabulary of 32000: 512 × 32000 ≈ 1.64×10⁷, i.e. 16.4 M — that single layer is six orders of magnitude larger than the whole example</div>
-<p><strong>How to tell them apart:</strong> any tensor the optimiser rewrites is a parameter; any number written in a config file, on the command line or in a paper (layers, learning rate, batch size) is a hyperparameter.</p>
+<p><strong>What changes with the sentence?</strong> Replace “The teddy bear is” with “This book is” and the earlier layers recompute h. We still score the words using the same W. These reusable numbers carry the effect of training.</p>
+<ul><li><strong>Parameters</strong> are numbers stored in the model. Here we train only W, with shape (2, 4) and 2 × 4 = 8 weights. We choose their initial values for easy arithmetic.</li>
+<li><strong>Intermediate results</strong> such as h, scores z and probabilities p are computed afresh for each input.</li>
+<li><strong>Hyperparameters</strong> control the architecture or training procedure. For example, the learning rate η scales a weight adjustment. It can vary according to a schedule.</li></ul>
+<details><summary>Optional · How many parameters does a bias or another layer add?</summary>
+<p>A bias b is an extra constant per output. With 1 trainable bias for each of 4 words, there are 8 + 4 = 12 parameters. Here d_model counts the features used to represent a position.</p>
+<div class="math">A slightly larger network: 2 inputs → 4 hidden → 4 outputs<br>(2→4): 2×4 + 4 = 12　(4→4): 4×4 + 4 = 20　32 in total<br>Replace the output layer with d_model = 512 and a vocabulary of 32000: 512 × 32000 ≈ 1.64×10⁷, i.e. 16.4 M</div>
+</details>
 
 <h2 id="part-4">Concept 3: the forward pass</h2>
-<p class="def"><strong>Definition:</strong> feed the input through the network <strong>layer by layer</strong> up to the output (the prediction). A forward pass <strong>changes no parameters</strong> — parameters only change in the backward pass and the update.</p>
-<p><strong>Why it is needed:</strong> it defines what the model predicts right now, and both the loss and the gradients are based on this pass; at inference you do <strong>only</strong> a forward pass.</p>
-<p><strong>Example 1 (how layers connect):</strong> a two-layer network with input x = [1.0, 2.0], hidden weights W₁ = [0.5, 0.3] and output weight W₂ = 2.0:</p>
-<div class="math">layer 1: z = 1.0×0.5 + 2.0×0.3 = 1.1<br>activation: h = ReLU(1.1) = 1.1<br>layer 2: y = 1.1 × 2.0 = 2.2　← the end of the forward pass: one prediction<br>(if the target is 3.0, loss = (2.2−3.0)²/2 = 0.32, see concept 7)</div>
-<div class="table-wrap"><table><thead><tr><th>input x</th><th>z = x·[0.5, 0.3]</th><th>h = ReLU(z)</th><th>y = 2h</th><th>MSE (target 3.0)</th></tr></thead><tbody><tr><th scope="row">[1.0, 2.0]</th><td>1.1</td><td>1.1</td><td>2.20</td><td>0.320</td></tr><tr><th scope="row">[0.0, 1.0]</th><td>0.3</td><td>0.3</td><td>0.60</td><td>2.880</td></tr><tr><th scope="row">[1.0, −2.0]</th><td>−0.1</td><td>0 (clipped)</td><td>0.00</td><td>4.500</td></tr></tbody></table></div>
-<p>All three rows follow the same flow with different inputs — that is what “the forward pass is a fixed function” means. The third row also shows ReLU: the negative z is clipped to 0, so the output is 0 and the loss jumps to 4.5.</p>
-<p><strong>Example 2 (this section’s example):</strong> h = [0.5, −0.3] through the linear layer gives z = [0.440, 0.550, −0.340, −0.030], and softmax gives p = [0.3125, 0.3489, 0.1433, 0.1953]. Those two steps together are one forward pass, ending in 4 probabilities.</p>
-<div class="flow"><span class="chip">h</span><span class="arrow">→ linear layer (concept 4)</span><span class="arrow">→</span><span class="chip">z</span><span class="arrow">→ softmax (concept 6)</span><span class="arrow">→</span><span class="chip">p</span><span class="arrow">→ take p(cute) →</span><span class="chip">loss (concept 7)</span></div>
-<p><strong>Common mistake:</strong> the forward pass does compute things, but its intermediate results (z, p) are not what training learns; W is. With a different input the flow is identical, only h and the output differ.</p>
+<p>A network consists of layers. Each layer receives a result and passes its own result on to the next layer. Computing a prediction in this direction with the current parameters is a <strong>forward pass</strong>.</p>
+<div class="math">Input h = [0.5, −0.3]<br>↓ Score each column of W (linear layer)<br>Scores z = [0.440, 0.550, −0.340, −0.030]<br>↓ Convert scores to probabilities summing to 1 (softmax)<br>Probabilities p ≈ [0.3125, 0.3489, 0.1433, 0.1953]</div>
+<p>The second entry, 0.3489 for “soft”, is largest. We have yet to use the target “cute”, and W is unchanged. Let’s unpack these two operations.</p>
 
 <h2 id="part-5">Concept 4: the linear layer (fully connected layer)</h2>
-<p class="def"><strong>Definition:</strong> multiply the input vector by a weight matrix (and add a bias) to get an output vector: y = x·W + b. Each output element is a dot product of the input with one column.</p>
-<p><strong>Why it is needed:</strong> it is the only basic operation carrying learnable parameters; attention’s Q/K/V projections and the FFN’s two linear layers are all the same thing.</p>
-<p><strong>Why multiply rather than add:</strong> with addition alone, h contributes the same amount to all four words, so the ranking is decided entirely by the bias and h is wasted. Multiplication lets <strong>each component of h enter each word with its own coefficient</strong>, so <em>how</em> the features are distributed — not just how large they add up to — changes the result.</p>
-<div class="math">Addition only: z = h₁ + h₂ + b = 0.5 + (−0.3) + b = 0.200 + b<br>with b = [0.3, 0.1, 0, 0.1] → z = [0.500, 0.300, 0.200, 0.300]<br>h always contributes the same 0.200, whether it is [0.5, −0.3] or anything else — only b decides the ranking</div>
-<div class="math">Take h′ = [0.1, 0.1]; its sum is 0.1 + 0.1 = 0.200, the same as 0.5 + (−0.3) above<br>addition: z is still [0.500, 0.300, 0.200, 0.300] — the two inputs are indistinguishable<br>multiplication: z(h) = [0.440, 0.550, −0.340, −0.030]　z(h′) = [0.120, −0.050, −0.020, 0.010]<br>the top word moves from “soft” to “cute” — only multiplication lets the <em>distribution</em> of features matter</div>
-<div class="math">Example (the “cute” column): 0.5×1.0 + (−0.3)×0.2 = 0.500 − 0.060 = 0.440<br>All four words at once is h times the whole W: z = [0.440, 0.550, −0.340, −0.030]</div>
-<div class="table-wrap"><table><thead><tr><th>word</th><th>W row 1</th><th>W row 2</th><th>0.5 × row 1</th><th>(−0.3) × row 2</th><th>score z</th></tr></thead><tbody><tr><th scope="row">cute</th><td>1.0</td><td>0.2</td><td>0.500</td><td>-0.060</td><td>0.440</td></tr><tr><th scope="row">soft</th><td>0.5</td><td>-1.0</td><td>0.250</td><td>0.300</td><td>0.550</td></tr><tr><th scope="row">reading</th><td>-0.5</td><td>0.3</td><td>-0.250</td><td>-0.090</td><td>-0.340</td></tr><tr><th scope="row">is</th><td>0.0</td><td>0.1</td><td>0.000</td><td>-0.030</td><td>-0.030</td></tr></tbody></table></div>
-<div class="math">Two more columns by hand as a check: column 2 (soft) 0.5×0.5 + (−0.3)×(−1.0) = 0.250 + 0.300 = 0.550<br>column 4 (is) 0.5×0.0 + (−0.3)×0.1 = 0.000 − 0.030 = −0.030<br>Order matters: 0.5 multiplies row 1 and −0.3 multiplies row 2; they cannot be swapped</div>
-<p><strong>What the multiplication actually computes:</strong> every score is the sum of “how much each component of h contributes”. For “cute”:</p>
-<div class="math">feature 1 is strongly positive (0.5) and the weight in the “cute” column is 1.0 → contributes +0.500<br>feature 2 is negative (−0.3) and that column’s weight is 0.2 → contributes −0.060 (no opposition, but no help either)<br>together: 0.500 − 0.060 = 0.440</div>
-<div class="math">Contrast “soft”: its second weight is −1.0, so h₂ = −0.3 actually contributes +0.300<br>z(soft) = 0.5 × 0.5 + (−0.3) × (−1.0) = 0.250 + 0.300 = 0.550<br>the same h, a different word means a different set of weights → a different score. That is what multiplying buys: <strong>each word decides for itself which component of h to care about</strong></div>
-<p>So each column of W is one scoring rule, and each number answers: “if this component of h grows by 1, by how much does this word’s score grow?” A score is the sum of all component contributions.</p>
-<p><strong>Geometric view: a dot product measures whether two directions agree.</strong> It also equals |h| |w| cos θ, so a large dot product is not just “a big number” but “the directions are close”. Here |h| = √(0.5² + 0.3²) = 0.5831:</p>
+<p><strong>Why multiply rather than add the same features for each word?</strong> “Cute” and “soft” get exactly the same h. Giving each word its own weights lets one feature raise one score and lower another.</p>
+<div class="math">Feature 2 contributes (−0.3) × 0.2 = −0.060 to “cute”<br>Feature 2 contributes (−0.3) × (−1.0) = +0.300 to “soft”</div>
+<p>This is the <strong>linear layer</strong> from concept 1. Write all the column dot products together as z = hW. An extra starting score for each word is a <strong>bias</strong> b, giving z = hW + b. Our main example uses b = 0 throughout.</p>
+<details><summary>Optional · Can inputs with equal sums give different scores?</summary>
+<p>If every word gets h₁ + h₂ plus its bias b, the biases alone determine the ranking. With b = [0.3, 0.1, 0, 0.1], both h and h′ = [0.1, 0.1] sum to 0.200 and give [0.500, 0.300, 0.200, 0.300].</p>
+<p>Using W without bias, h ranks “soft” first, while h′ gives [0.120, −0.050, −0.020, 0.010] and ranks “cute” first.</p>
+</details>
+<details><summary>Optional · How does direction affect a dot product?</summary>
+<p>Dot product = |h| × |w| × cos θ. The bars denote length and θ is the angle. At fixed lengths a smaller angle gives a larger dot product. Here |h| = √(0.5² + 0.3²) ≈ 0.5831.</p>
 <div class="table-wrap"><table><thead><tr><th>word</th><th>w (that column of W)</th><th>dot product</th><th>|w|</th><th>cos θ</th><th>θ</th></tr></thead><tbody><tr><th scope="row">soft</th><td>[0.5, −1.0]</td><td>0.550</td><td>1.1180</td><td>0.8437</td><td>32.5°</td></tr><tr><th scope="row">cute</th><td>[1.0, 0.2]</td><td>0.440</td><td>1.0198</td><td>0.7399</td><td>42.3°</td></tr><tr><th scope="row">is</th><td>[0.0, 0.1]</td><td>−0.030</td><td>0.1000</td><td>−0.5145</td><td>121.0°</td></tr><tr><th scope="row">reading</th><td>[−0.5, 0.3]</td><td>−0.340</td><td>0.5831</td><td>−1.0000</td><td>180.0°</td></tr></tbody></table></div>
-<p>The “reading” column is exactly −h, so the angle is 180° and the dot product is −|h||w| = −0.340, the lowest of the four; the smaller θ, the higher the score.</p>
-<div class="math">Attention’s Q × Kᵀ later computes the same thing: row i of Q dotted with row j of K gives “how much position i should look at position j”<br>dot product = match quality, and that intuition carries all the way through</div>
-<p>Add a bias b = [0.1, 0, −0.2, 0] (one per word, independent of h) and the scores shift as a whole:</p>
-<div class="math">z = [0.440, 0.550, −0.340, −0.030] + b = [0.540, 0.550, −0.540, −0.030]<br>after softmax p = [0.3430, 0.3465, 0.1165, 0.1940] — “cute” is lifted but still second<br>From here on b = 0 to keep hand arithmetic simple; real linear layers almost always carry a bias</div>
+<p>The “reading” column points exactly opposite h, at 180°. Attention also uses dot products to measure match quality. Both lengths and directions matter.</p>
+</details>
+<details><summary>Optional · What happens if we add a bias?</summary>
+<p>Add the corresponding entry in b = [0.1, 0, −0.2, 0] to each score.</p>
+<div class="math">z = [0.440, 0.550, −0.340, −0.030] + b = [0.540, 0.550, −0.540, −0.030]<br>after softmax p = [0.3430, 0.3465, 0.1165, 0.1940] — “cute” is lifted but still second</div>
+</details>
 
 <h2 id="part-6">Concept 5: activation functions (ReLU here)</h2>
-<p class="def"><strong>Definition:</strong> the non-linear function right after a linear layer. ReLU(x) = max(0, x): negatives become 0, positives are unchanged.</p>
-<p><strong>Why it is needed:</strong> with only linear layers, stacking still composes to a linear map (two matrix multiplications collapse into one), so depth adds no expressive power. Non-linearity is what makes “deeper” meaningful.</p>
-<div class="math">Example: ReLU(1.1) = 1.1　ReLU(−0.7) = 0　ReLU(0) = 0<br>The negative z values here (−0.340, −0.030) would become 0 through ReLU; but output layers usually skip ReLU because scores must be allowed to go negative</div>
+<p>Multiplying by 2 and then by 3 is just multiplying by 6. Even a stack of such layers collapses into a single layer. To handle different inputs differently, we can put a rule between layers.</p>
+<p>An <strong>activation function</strong> introduces non-linearity. For example, ReLU(x) = max(0, x) takes the larger of 0 and x. It maps −0.7 to 0 and leaves 1.1 at 1.1. No fixed multiplier does both.</p>
+<p class="def"><strong>Back to the blank.</strong> This operation can be used inside a network. Our final layer passes z straight to softmax, preserving the difference between −0.340 and −0.030. ReLU would turn both into 0.</p>
+<details><summary>Optional · See ReLU in a separate two-layer network</summary>
+<p><strong>Example 1 (how layers connect):</strong> a two-layer network with input x = [1.0, 2.0], hidden weights W₁ = [0.5, 0.3] and output weight W₂ = 2.0:</p>
+<div class="math">layer 1: z = 1.0×0.5 + 2.0×0.3 = 1.1<br>activation: h = ReLU(1.1) = 1.1<br>layer 2: y = 1.1 × 2.0 = 2.2　← the end of the forward pass: one prediction<br>(if the target is 3.0, loss = (2.2−3.0)²/2 = 0.32, see concept 7)</div>
+<div class="table-wrap"><table><thead><tr><th>input x</th><th>z = x·[0.5, 0.3]</th><th>h = ReLU(z)</th><th>y = 2h</th><th>Half squared error (target 3.0)</th></tr></thead><tbody><tr><th scope="row">[1.0, 2.0]</th><td>1.1</td><td>1.1</td><td>2.20</td><td>0.320</td></tr><tr><th scope="row">[0.0, 1.0]</th><td>0.3</td><td>0.3</td><td>0.60</td><td>2.880</td></tr><tr><th scope="row">[1.0, −2.0]</th><td>−0.1</td><td>0 (clipped)</td><td>0.00</td><td>4.500</td></tr></tbody></table></div>
+<p>All three rows follow the same flow with different inputs — that is what “the forward pass is a fixed function” means. The third row also shows ReLU: the negative z is clipped to 0, so the output is 0 and the loss jumps to 4.5.</p>
 <div class="table-wrap"><table><thead><tr><th>input</th><th>ReLU</th><th>LeakyReLU(0.01)</th><th>sigmoid</th></tr></thead><tbody><tr><th scope="row">−1.1</th><td>0</td><td>−0.0110</td><td>0.2497</td></tr><tr><th scope="row">−0.34</th><td>0</td><td>−0.0034</td><td>0.4158</td></tr><tr><th scope="row">0</th><td>0</td><td>0</td><td>0.5000</td></tr><tr><th scope="row">1.1</th><td>1.1</td><td>1.1</td><td>0.7503</td></tr></tbody></table></div>
 <p>Reading the four rows together: ReLU flattens the whole negative half to 0 (hence the “dead unit” problem); LeakyReLU keeps a tiny negative slope; sigmoid squeezes any real number into (0, 1) but has small gradients at both ends.</p>
-<p><strong>Why non-linearity is mandatory:</strong> with two linear layers and no activation, y = (x·W₁)·W₂ = x·(W₁W₂). In the scalar case W₁ = 2, W₂ = 3, equivalent to a single W = 6; no matter how many layers you stack it is still one linear map, with no added capacity.</p>
+</details>
 
-<h2 id="part-7">Concept 6: logits and softmax</h2>
-<p class="def"><strong>Definition:</strong> the raw scores a model outputs are <strong>logits</strong>, any real numbers. <strong>Softmax</strong> turns them into non-negative probabilities summing to 1: exponentiate first (amplifying gaps and removing signs), then divide by the total.</p>
-<p><strong>Why it is needed:</strong> only probabilities read as “how likely is this the next word”, and only they pair with cross-entropy.</p>
+<h2 id="part-7">Concept 6: logits, the exponential function and softmax</h2>
+<p><strong>Does 0.440 mean 44%?</strong> Look at the other scores. Some are negative. The raw scores, called <strong>logits</strong>, tell us the ranking. To assign probabilities, we need all the candidates together.</p>
+<p>Dividing these scores directly by their sum would give “reading” a negative probability. <strong>Softmax</strong> solves this in two steps. First, apply the <strong>exponential function</strong> to each score to get positive numbers. Then divide each number by their sum to find its share.</p>
+<p class="def"><strong>What does it mean to exponentiate a score?</strong> Think of 2³ = 2 × 2 × 2 = 8. The base is 2 and the little 3 is the exponent. Read <strong>exp(x) = e<sup>x</sup></strong> as “e to the power of x”. The base e is a constant, approximately 2.71828. Put the score in the exponent where x appears.</p>
+<div class="math">exp(2) = e² = e × e ≈ 7.3891<br>exp(1) = e ≈ 2.7183<br>exp(0) = e⁰ = 1<br>exp(−1) = 1 ÷ e ≈ 0.3679</div>
+<p>Read down the list. Each time the exponent drops by 1, divide the result by e. Going from exponent 1 to 0 gives e ÷ e = 1. Going down to −1 gives 1 ÷ e. <strong>A negative exponent gives a reciprocal, which is still positive here.</strong> Read upwards and notice how higher scores give larger results, preserving the ranking.</p>
+<details><summary>Try it · How does 0.7071 become 2.0281 in attention?</summary>
+<p>Exponents can be decimals too. Use the e<sup>x</sup> function on a scientific calculator with x = 0.7071 to get exp(0.7071) ≈ 2.0281. Repeat this for each entry in the synthetic row from the <a href="attention.html">attention example</a>.</p>
+<div class="math">Scores　[0.7071, 0, 0.7071]<br>Ends　exp(0.7071) ≈ 2.0281<br>Middle　exp(0) = 1<br>Results　≈ [2.0281, 1, 2.0281]<br>Sum　≈ 2.0281 × 2 + 1 = 5.0562<br><br>Ends　2.0281 ÷ 5.0562 ≈ 0.4011<br>Middle　1 ÷ 5.0562 ≈ 0.1978<br>Weights　≈ [0.4011, 0.1978, 0.4011]</div>
+<p>The middle position scores 0 but receives 1 unit after exponentiation, giving it about 19.78% of the attention. Here the shares go to input positions. In our fill-in exercise they go to candidate words.</p>
+</details>
+<p><strong>Back to “The teddy bear is ___.”</strong> Follow “cute” from a score of 0.440 to a probability of about 31.3%.</p>
+<ol>
+<li><strong>Shift the highest score to 0.</strong> Subtracting the maximum, 0.550, from all scores keeps the exponentials small and leaves the final proportions unchanged. For “cute” we get 0.440 − 0.550 = −0.110.</li>
+<li><strong>Exponentiate each score separately.</strong> On a calculator, exp(−0.110) = 1 ÷ exp(0.110) ≈ 0.89583. The top word “soft” gets exp(0) = 1. We now have 0.89583 units for “cute”. We still need the total to find its percentage.</li>
+<li><strong>Sum the results and find each share.</strong> The 4 entries total about 0.89583 + 1 + 0.41066 + 0.55990 = 2.86639 units. The share for “cute” is 0.89583 ÷ 2.86639 ≈ 0.3125, about 31.3%. This step is called <strong>normalisation</strong>. The probabilities sum to 1.</li>
+</ol>
+<div class="table-wrap"><table><thead><tr><th>Word</th><th>Score z</th><th>z − 0.550</th><th>exp</th><th>Prob. p</th></tr></thead><tbody>
+<tr class="selected"><th scope="row">cute</th><td>0.440</td><td>−0.110</td><td>0.89583</td><td>0.3125</td></tr>
+<tr><th scope="row">soft</th><td>0.550</td><td>0.000</td><td>1.00000</td><td>0.3489</td></tr>
+<tr><th scope="row">reading</th><td>−0.340</td><td>−0.890</td><td>0.41066</td><td>0.1433</td></tr>
+<tr><th scope="row">is</th><td>−0.030</td><td>−0.580</td><td>0.55990</td><td>0.1953</td></tr>
+</tbody></table></div>
+<details><summary>Try it · What if only the score for “soft” rises?</summary>
+<p>The probability of “cute” falls. With the same shift, its numerator stays fixed while the denominator grows. That is why other scores affect the loss in the next step.</p>
+</details>
+<details><summary>Optional · Why subtract the maximum? What does temperature change?</summary>
+<p>Subtracting the same number from all scores multiplies every exponential by the same factor. It cancels in the ratio. Subtracting the maximum keeps exponentials from getting too large.</p>
 <div class="table-wrap"><table><thead><tr><th>input logits</th><th>softmax output</th><th>Note</th></tr></thead><tbody><tr><td>[0, 0]</td><td>[0.500, 0.500]</td><td>identical, half each</td></tr><tr><td>[2, 1]</td><td>[0.731, 0.269]</td><td>gap 1, a clear lead</td></tr><tr><td>[4, 1]</td><td>[0.953, 0.047]</td><td>gap 3, almost one-sided</td></tr></tbody></table></div>
-<p>The gap is amplified by the exponential: a logit difference of 1 makes the probability differ by nearly 3×.</p>
 <div class="math">Step by step for [2, 1]: subtract the max 2 to avoid overflow<br>exp = [e⁰, e⁻¹] = [1.000, 0.368], total 1.368<br>p = [1.000/1.368, 0.368/1.368] = [0.731, 0.269] — the same as without the shift<br>Without shifting, exp(1000) turns into Infinity, so implementations always subtract the max</div>
-<div class="math">This example: subtract the max 0.550 from every score, then exponentiate<br>exp = [0.896, 1.000, 0.411, 0.560], total 2.866<br>p = [0.3125, 0.3489, 0.1433, 0.1953]</div>
-<div class="table-wrap"><table><thead><tr><th>word</th><th>z</th><th>z − 0.550</th><th>exp</th><th>probability p</th></tr></thead><tbody><tr class="selected"><th scope="row">cute (target)</th><td>0.440</td><td>-0.110</td><td>0.896</td><td>0.3125</td></tr><tr><th scope="row">soft</th><td>0.550</td><td>0.000</td><td>1.000</td><td>0.3489</td></tr><tr><th scope="row">reading</th><td>-0.340</td><td>-0.890</td><td>0.411</td><td>0.1433</td></tr><tr><th scope="row">is</th><td>-0.030</td><td>-0.580</td><td>0.560</td><td>0.1953</td></tr></tbody></table></div>
-<p>The model currently prefers “soft” (34.9%) and gives the correct answer only 31.3% — it is wrong.</p>
 <div class="math">Temperature: divide z by T before softmax (equivalent to scaling the logits)<br>T = 0.5 → [0.3513, 0.4377, 0.0738, 0.1372]　sharper; the top item goes from 34.9% to 43.8%<br>T = 2　 → [0.2838, 0.2998, 0.1921, 0.2243]　flatter<br>T = 8　 → [0.2588, 0.2624, 0.2348, 0.2440]　almost uniform (about 25%)</div>
-<p>This explains the “temperature” knob in later decoding chapters: small T is more determinate, large T more random, but T never changes which word scores highest.</p>
+<p>For positive temperatures T, lower values favour high scores and higher values approach a uniform distribution. The ranking stays the same.</p>
+</details>
 
-<h2 id="part-8">Concept 7: the loss function</h2>
-<p class="def"><strong>Definition:</strong> the loss is a single number that measures "how far the prediction is from the target". The whole point of training is to make this number smaller.</p>
-<p><strong>Why a single number:</strong> the model has billions of parameters, and the optimiser needs one unique "how bad is it right now" to decide which way each parameter should move. Regression usually uses mean squared error MSE = (y − t)² / 2 (y is the prediction, t the target); classification and language models usually use cross-entropy L = −ln p(correct class). Only the latter is used in this lecture.</p>
-<div class="math"><strong>This example:</strong> concept 6 produced the four probabilities [0.3125, 0.3489, 0.1433, 0.1953], and the correct answer is “cute”. The loss looks only at the “cute” entry:<br>L = −ln p(cute) = −ln 0.3125 = 1.1632 ≈ 1.163<br>the other three probabilities do not enter the formula — they merely “took away” probability that should have gone to “cute”</div>
-<p><strong>Reading:</strong> the model is 31.25% sure of the right answer, so the loss is “−ln confidence”. p = 1 gives loss 0; p → 0 gives loss → +∞.</p>
-<div class="table-wrap"><table><thead><tr><th>probability of the correct word</th><th>cross-entropy L</th><th>Meaning</th></tr></thead><tbody><tr><td>0.99</td><td>0.010</td><td>almost certain, tiny loss</td></tr><tr><td>0.70</td><td>0.357</td><td>decent</td></tr><tr><td>0.31 (this example)</td><td>1.163</td><td>clearly wrong</td></tr><tr><td>0.01</td><td>4.605</td><td>confidently wrong, large loss</td></tr></tbody></table></div>
-<p><strong>Why −ln and not something else:</strong> every time the probability shrinks 10×, the loss grows by ln 10 ≈ 2.3. The more “confident but wrong” the model is, the larger the loss — exactly what we want. The logarithm also turns “a ratio of probabilities” into “a difference of losses”, so the per-position losses of a sequence can simply be added and averaged (see below).</p>
+<h2 id="part-8">Concept 7: loss and the loss function</h2>
+<p>Return to “The teddy bear is ___.” The model ranks “soft” first, but the text says “cute”. If you marked this answer wrong, how much would that tell you about how close the model came?</p>
+<p class="def">A <strong>loss function</strong> is a scoring rule. It takes the model’s prediction and the training target and returns a number called the <strong>loss</strong>, written L. Think of it as a penalty. For the same question and scoring rule, a smaller loss means a closer match to the target.</p>
+<p><strong>Two guesses miss. Which is better?</strong> Suppose the first prediction assigns only 1% to “cute”. The second uses the result from the previous section, about 31.3%. Both rank “soft” first, but the second gives the word in the text a much better chance.</p>
+<p>We want a scoring rule that captures this improvement. A common choice for next-token prediction is <strong>cross-entropy</strong>. Here each position has a single target word. Use a calculator to score the second prediction in three steps.</p>
+<ol>
+<li><strong>Find the target.</strong> The text says “cute”, so look up p(cute) ≈ 0.31253063 in the previous table. The text determines which entry to use, even when “soft” is more likely.</li>
+<li><strong>Press ln.</strong> The natural logarithm undoes the exp operation from earlier. Here ln(0.31253063) ≈ −1.1631.</li>
+<li><strong>Flip the sign.</strong> A probability strictly between 0 and 1 has a negative logarithm. The minus sign gives a loss of 1.1631.</li>
+</ol>
+<div class="math">Scoring rule　L = −ln p(target word)<br>This prediction　L ≈ −ln(0.31253063) ≈ 1.1631</div>
+<p><strong>Can loss exceed 1?</strong> Yes. A probability is at most 1, but cross-entropy has no fixed upper limit. As the target probability approaches 0, loss grows. Each row below is a hypothetical prediction for the same blank. The highlighted row is our worked example.</p>
+<div class="table-wrap"><table><thead><tr><th scope="col">p(cute)</th><th scope="col">Top choice</th><th scope="col">Loss L</th></tr></thead><tbody>
+<tr><th scope="row">0.01</th><td>soft</td><td>4.605</td></tr>
+<tr class="selected"><th scope="row">0.3125</th><td>soft</td><td>1.163</td></tr>
+<tr><th scope="row">0.70</th><td>cute</td><td>0.357</td></tr>
+<tr><th scope="row">0.99</th><td>cute</td><td>0.010</td></tr>
+<tr><th scope="row">1</th><td>cute</td><td>0</td></tr>
+</tbody></table></div>
+<p>In the first two rows the top choice stays the same while the loss falls from 4.605 to 1.163. In the remaining rows the model already ranks the target first, yet its loss keeps falling as it assigns more probability to that word.</p>
+<details><summary>Try it · Keep the prediction fixed. What if the text read “The teddy bear is soft”?</summary>
+<p>Look up the probability of “soft”, 0.34887109. The loss is −ln(0.34887109) ≈ 1.0531. Even a correct top choice can have a loss above 0. Both “soft” and “cute” make sense, and this rule scores the probability assigned to the word in this particular text.</p>
+</details>
+<details><summary>Optional · Why use a logarithm?</summary>
+<p>Each 10-fold drop in target probability adds ln 10 ≈ 2.303 to the loss. As the probability falls from 1 to 0.1 to 0.01, the loss rises from 0 to about 2.303 to about 4.605. Even when the target probability is already tiny, pushing it lower still incurs a substantial penalty.</p>
+</details>
+<details><summary>Optional · How do several positions contribute to one loss?</summary>
 <div class="math"><strong>What about several positions:</strong> a sequence has several positions to predict; each gets its own −ln p, and the mean is taken.<br>Example: three positions give the correct word probabilities 0.31, 0.62, 0.85<br>their losses −ln = 1.171, 0.478, 0.163<br>mean = (1.171 + 0.478 + 0.163) / 3 = 0.604<br>taking the <strong>mean</strong> rather than the sum keeps sequences of different length comparable: a 100-token sequence does not look worse merely for being longer</div>
-<details><summary>What if this example used MSE instead?</summary><p>MSE compares <strong>all four</strong> probabilities against the target. Treat the target as one-hot [1, 0, 0, 0]: term-by-term squared error = 0.6875² + 0.3489² + 0.1433² + 0.1953² = 0.4727 + 0.1217 + 0.0205 + 0.0381 = 0.6530, divided by 4 gives 0.1633. The number is smaller, but it measures “how far each of the four numbers is”, which is insensitive to “the correct word has low probability”, and its gradient is small, so learning is slower. Cross-entropy looks straight at the correct word’s probability and, with softmax, has an extremely simple gradient (see concept 9).</p></details>
+</details>
+<details><summary>Optional · What about mean squared error (MSE)?</summary>
+<p>Write the target as [1, 0, 0, 0]. Subtract each target entry from its predicted probability, square, then average. That gives (0.4726 + 0.1217 + 0.0205 + 0.0382) ÷ 4 ≈ 0.1633. The two losses use different scales and cannot be compared directly.</p>
+</details>
+<p><strong>Has the model learned anything by computing 1.1631?</strong> So far we have only scored the prediction. Every entry of W is unchanged. How much would the loss fall if we raised the score of “cute” a little? That question leads us to gradients.</p>
+
 <h2 id="part-9">Concept 8: gradients</h2>
-<p class="def"><strong>Definition:</strong> the <strong>partial derivative</strong> of the loss with respect to a parameter — “if this parameter grows a little, what happens to the loss”. The gradient collects all these partials into a vector. A positive gradient means growing the parameter raises the loss; a negative one means it lowers the loss.</p>
-<p><strong>Why it is needed:</strong> it is the only quantity telling you which direction to move and how much. Without gradients, training would be guesswork.</p>
-<div class="math">Single-variable example: f(w) = w², the gradient at w = 3 is 2w = 6<br>Meaning: a small increase in w raises f at roughly 6× that rate<br>Here: dL/dz(cute) = −0.6875, negative → increasing this score lowers the loss</div>
-<div class="math">Verify that slope with this example: raise z(cute) from 0.440 to 0.450 (+0.01) and recompute softmax<br>L goes from 1.1631 → 1.1562, an actual change of −0.0069<br>gradient prediction = −0.6875 × 0.01 = −0.0069 — they agree</div>
-<p><strong>Careful:</strong> a gradient is only a linear approximation over a small step; larger steps bring larger error. That is one reason the learning rate cannot be too big (see concept 10).</p>
+<p><strong>Try a small change.</strong> Hold the other 3 scores fixed and raise “cute” from 0.440 to 0.450. Recompute probabilities and loss. This is a hypothetical change to a score. W stays fixed.</p>
+<div class="math">Score change　0.450 − 0.440 = +0.010<br>Target probability　0.3125 → 0.3147<br>Loss change　1.1562 − 1.1631 ≈ −0.0069<br>Average rate　−0.0069 ÷ 0.010 ≈ −0.69</div>
+<p>The negative sign tells us that nudging the score upwards lowers the loss. As the nudge shrinks towards zero, we get the slope at the current point. A slope for one quantity with the others fixed is a <strong>partial derivative</strong>. Read ∂L/∂z₁ as “how fast loss L changes with the first score”.</p>
+<p class="def">Collect the partial derivatives for all scores in order to get the <strong>gradient</strong> with respect to the scores. Likewise, one derivative per weight gives a gradient table shaped just like W. A positive entry suggests decreasing the weight a little, a negative entry suggests increasing it. This is local advice.</p>
+<p>Probing entries individually is expensive. Next we compute the slope directly, about −0.6875, and trace it to one entry in W.</p>
 
 <h2 id="part-10">Concept 9: backpropagation</h2>
-<p class="def"><strong>Definition:</strong> compute gradients layer by layer backwards from the loss using the chain rule. You must know how to adjust the output layer before you can derive how to adjust the layer below it.</p>
-<p><strong>Why it is needed:</strong> with thousands or billions of parameters you cannot try them one by one. <strong>One backward pass yields the gradients of all parameters at once</strong>, which is what makes training feasible.</p>
-<p><strong>The conclusion worth remembering here:</strong> after combining softmax with cross-entropy, the gradient with respect to the logits is exactly “predicted probability − target” (derivation omitted; remember the shape first):</p>
+<p><strong>Backpropagation</strong> starts at the loss and follows the forward computations in reverse. How does a score affect the loss? How does a weight affect that score? This step computes gradients and leaves W unchanged.</p>
+<p><strong>From loss to scores.</strong> In vocabulary order, mark “cute” with 1 and the others with 0. This gives the one-hot target [1, 0, 0, 0]. For softmax and cross-entropy at this position, each score gradient equals <strong>predicted probability minus target</strong>.</p>
 <div class="table-wrap"><table><thead><tr><th>word</th><th>prediction p</th><th>target</th><th>gradient dL/dz</th></tr></thead><tbody><tr><th scope="row">cute</th><td>0.3125</td><td>1</td><td>-0.6875</td></tr><tr><th scope="row">soft</th><td>0.3489</td><td>0</td><td>0.3489</td></tr><tr><th scope="row">reading</th><td>0.1433</td><td>0</td><td>0.1433</td></tr><tr><th scope="row">is</th><td>0.1953</td><td>0</td><td>0.1953</td></tr></tbody></table></div>
-<p>One layer further back, the parameter gradient = input × the gradient above:</p>
-<div class="table-wrap"><table><thead><tr><th>word</th><th>W row 1 gradient (component 1 of h = 0.5)</th><th>W row 2 gradient (component 2 of h = −0.3)</th></tr></thead><tbody><tr><th scope="row">cute</th><td>0.5 × -0.6875 = -0.3437</td><td>−0.3 × -0.6875 = 0.2062</td></tr><tr><th scope="row">soft</th><td>0.5 × 0.3489 = 0.1744</td><td>−0.3 × 0.3489 = -0.1047</td></tr><tr><th scope="row">reading</th><td>0.5 × 0.1433 = 0.0716</td><td>−0.3 × 0.1433 = -0.0430</td></tr><tr><th scope="row">is</th><td>0.5 × 0.1953 = 0.0977</td><td>−0.3 × 0.1953 = -0.0586</td></tr></tbody></table></div>
+<p>For “cute” we get roughly 0.3125 − 1 = −0.6875, close to our estimate of −0.69. For “soft” we get about 0.3489 − 0 = 0.3489, so lowering its score slightly would also reduce the loss.</p>
+<p><strong>From scores to weights.</strong> Follow the 1.0 at the top left of W. Call it W₁₁, where the indices mean row 1 and column 1. It affects the score of “cute”, which affects the loss through probabilities.</p>
+<div class="math">Forward　z₁ = 0.5 × W₁₁ + (−0.3) × 0.2<br>Raising W₁₁ by 0.01 raises z₁ by 0.5 × 0.01 = 0.005<br>Estimated loss change　−0.6875 × 0.005 ≈ −0.0034</div>
+<p>Multiplying the two rates gives the rate at which loss changes with this weight. This is the <strong>chain rule</strong>. We keep a few extra digits for the next calculation.</p>
+<div class="math">∂L/∂W₁₁ = (∂L/∂z₁) × (∂z₁/∂W₁₁)<br>≈ (−0.68746937) × 0.5 ≈ −0.34373468</div>
+<details><summary>Try it · Should we also raise the 0.2 just below it?</summary>
+<p>Decrease it. Its input is −0.3, so the gradient is about (−0.68746937) × (−0.3) ≈ +0.2062. Multiplication by a negative input means that lowering this weight raises the score of “cute”.</p>
+</details>
+<details><summary>Optional · Why probability minus target? Uses basic calculus</summary>
+<p>Let S sum all exp(zⱼ). The target is in column 1, so L = −ln(exp(z₁) / S) = ln S − z₁. Differentiating with respect to zⱼ gives exp(zⱼ) / S = pⱼ from the first term. The second contributes −1 only when j = 1. Together they give p minus the target vector.</p>
+</details>
+<details><summary>Optional · How does one backward pass give gradients for all weights and inputs?</summary>
+<p>Let g be the score gradient of shape (1, 4). Transpose h into a column. Then hᵀg has shape (2, 1) × (1, 4) → (2, 4), matching W. The table displays one word per row. Products use unrounded values.</p>
+<div class="table-wrap"><table><thead><tr><th>word</th><th>W row 1 gradient (component 1 of h ≈ 0.5)</th><th>W row 2 gradient (component 2 of h ≈ −0.3)</th></tr></thead><tbody><tr><th scope="row">cute</th><td>0.5 × -0.6875 ≈ -0.3437</td><td>−0.3 × -0.6875 ≈ 0.2062</td></tr><tr><th scope="row">soft</th><td>0.5 × 0.3489 ≈ 0.1744</td><td>−0.3 × 0.3489 ≈ -0.1047</td></tr><tr><th scope="row">reading</th><td>0.5 × 0.1433 ≈ 0.0716</td><td>−0.3 × 0.1433 ≈ -0.0430</td></tr><tr><th scope="row">is</th><td>0.5 × 0.1953 ≈ 0.0977</td><td>−0.3 × 0.1953 ≈ -0.0586</td></tr></tbody></table></div>
 <p class="small muted">Component 2 of h is negative, so row 2’s gradients have the opposite sign to row 1 — the two rows for the same word move in different directions. Note that “row 1/2” here means a row of W (tied to a component of h), not “sample 1/2” as in concept 1.</p>
-<p>One more layer back: h’s two components each mix the gradients of all 4 words, weighted exactly by the two rows of W.</p>
+<p>To train earlier layers we also need the effect of h on the loss. Each component influences 4 scores, so we add contributions from 4 paths. The input gradient is gWᵀ with shape (1, 4) × (4, 2) → (1, 2). The transpose ᵀ swaps rows and columns.</p>
 <div class="table-wrap"><table><thead><tr><th>Quantity</th><th>Term by term</th><th>Result</th></tr></thead><tbody><tr><th scope="row">dL/dh₁</th><td>(−0.6875×1.0) + (0.3489×0.5) + (0.1433×−0.5) + (0.1953×0)</td><td>−0.5847</td></tr><tr><th scope="row">dL/dh₂</th><td>(−0.6875×0.2) + (0.3489×−1.0) + (0.1433×0.3) + (0.1953×0.1)</td><td>−0.4239</td></tr></tbody></table></div>
-<p>This is “multiply by the transpose of the weights above”: W is (2, 4), Wᵀ is (4, 2), and multiplying the (4)-dimensional gradient gives (2). Every backward layer restores one shape.</p>
+</details>
 
 <h2 id="part-11">Concept 10: gradient descent and the learning rate</h2>
-<p class="def"><strong>Definition:</strong> update parameters along the negative gradient: W ← W − η × gradient. The <strong>learning rate η</strong> sets how far each step goes.</p>
-<p><strong>Why it is needed:</strong> the gradient gives direction, η gives step size. Too large overshoots the optimum, too small barely moves.</p>
-<div class="math">Single-variable example (f(w) = w², η = 0.1):<br>w = 3 → gradient 6 → w = 3 − 0.6 = 2.40 (f drops from 9 to 5.76)<br>next step: gradient 4.8 → w = 1.92 (f drops to 3.69)</div>
-<p>One real update of all 8 parameters here (η = 2.0, a large value chosen for visibility):</p>
+<p><strong>Now we actually write to W.</strong> An optimiser is an algorithm that updates parameters using gradients. Here we use simple gradient descent. The gradient points locally uphill, so take a small step in the opposite direction to lower the loss.</p>
+<div class="math">New weight = old weight − learning rate η × its gradient<br>New W₁₁ ≈ 1.0 − 2 × (−0.34373468) ≈ 1.6875</div>
+<p>Subtracting a negative increases the weight. The learning rate η scales the gradient. We chose 2 for visibility. The appropriate value depends on the model and optimiser.</p>
+<p><strong>What if only this entry changes?</strong> Leave the other 7 unchanged. The score of “cute” becomes 0.5 × 1.6875 − 0.060 ≈ 0.784. Other scores stay fixed, but recomputing the probabilities raises “cute” to 39.1% and gives a loss of about 0.940.</p>
+<p><strong>What if all 8 change together?</strong> Start from the same original W, update the entries simultaneously using their respective gradients from that backward pass and give the model the same h.</p>
+<div class="math">New scores z ≈ [0.907, 0.313, −0.437, −0.163]<br>New probabilities p ≈ [0.4640, 0.2560, 0.1209, 0.1591]<br>New loss L ≈ 0.768, down about 34.0%</div>
+<details><summary>Optional · Compare all 8 entries of W</summary>
 <div class="table-wrap"><table><thead><tr><th>word</th><th>W row 1 (old → new)</th><th>W row 2 (old → new)</th></tr></thead><tbody><tr><th scope="row">cute</th><td>1.0000 → 1.6875</td><td>0.2000 → -0.2125</td></tr><tr><th scope="row">soft</th><td>0.5000 → 0.1511</td><td>-1.0000 → -0.7907</td></tr><tr><th scope="row">reading</th><td>-0.5000 → -0.6433</td><td>0.3000 → 0.3860</td></tr><tr><th scope="row">is</th><td>0.0000 → -0.1953</td><td>0.1000 → 0.2172</td></tr></tbody></table></div>
-<div class="math">One parameter by hand (η = 2): W(cute, row 1) = 1.0 − 2 × (−0.3437) = 1.0 + 0.6875 = 1.6875<br>a negative gradient → subtract a negative → the parameter grows → that score gets higher next time, exactly the direction we want</div>
-<p>After all 8 parameters move, one more forward pass gives the starting point of the “next iteration”:</p>
-<div class="math">z = [0.907, 0.313, −0.437, −0.163]<br>p = [0.4640, 0.2560, 0.1209, 0.1591]; the correct answer rises from 31.3% to 46.4%<br>L = −ln 0.4640 = 0.768, down 34.0% from 1.163</div>
+</details>
+<details><summary>Try it · Is a higher learning rate always better?</summary>
+<p>Try the simple loss L = w². At w = 3 the loss is 9 and slope 2w = 6. With η = 0.1 the new w = 3 − 0.1 × 6 = 2.4 and loss falls to 5.76. With η = 2 the new w = 3 − 2 × 6 = −9 and loss jumps to 81. Even a step in the right direction can overshoot.</p>
+</details>
 
 <h2 id="part-12">Concept 11: batch, epoch and iteration</h2>
-<p class="def"><strong>Definition:</strong> a <strong>batch</strong> is the number of samples in one forward+backward pass; an <strong>iteration</strong> (step) is one parameter update; an <strong>epoch</strong> is one complete pass over the training set.</p>
-<p><strong>Why it is needed:</strong> using all data at once is slow and memory-hungry, while using one sample at a time is too noisy. Batch size trades speed against stability.</p>
-<div class="math">Example: 4 training samples with batch = 2<br>→ 2 iterations per epoch (2 parameter updates)<br>“One update” in this section is 1 iteration; with batch = 4 an epoch has only 1 update</div>
+<p>One update gives the model feedback from this example. How do we organise a whole training set? Take 4 examples A, B, C and D, processing 2 together with one update per batch.</p>
+<div class="math">A, B → mean loss → backward → update 1<br>C, D → mean loss with new weights → backward → update 2</div>
+<ul><li>A <strong>batch</strong> is a group processed together. A and B form a batch of size 2.</li><li>A <strong>step</strong> counts one parameter update. Here there are 2 steps.</li><li>An <strong>epoch</strong> covers the entire training set. Seeing each of the 4 examples once completes 1 epoch.</li></ul>
+<p>Processing all 4 together gives 1 update per epoch. Accumulating gradients across several batches before updating also makes the batch and step counts differ.</p>
+<details><summary>Try it · How many steps for 1000 examples in batches of 32, keeping the last batch and updating once per batch?</summary>
 <div class="math">At another scale: 1000 samples with batch = 32<br>→ each epoch needs ⌈1000 / 32⌉ = 32 steps (31 full batches + 1 with only 8 samples)<br>→ 10 epochs of training = 320 parameter updates<br>with batch = 1000 (full batch) an epoch has just 1 step, but each step is slower and uses more memory</div>
+</details>
 
 <h2 id="part-13">Concept 12: training versus inference</h2>
-<p class="def"><strong>Definition:</strong> <strong>training</strong> does forward, loss, backward and update, and keeps gradients and optimiser state; <strong>inference</strong> does only the forward pass with frozen parameters.</p>
-<p><strong>Why it is needed:</strong> their costs differ several-fold, so deployment budgets memory and latency from inference; some layers (dropout) only act during training.</p>
+<p>Training and chatting both begin by predicting the next token after “The teddy bear is”. What happens next differs.</p>
+<div class="grid"><div class="layer"><strong>Training</strong><br>Compare with “cute”, compute loss and gradients, then update the parameters. The next batch uses the new parameters.</div><div class="layer"><strong>Inference</strong><br>Choose a token using the probabilities, append it and predict again. The weights stay fixed during ordinary generation.</div></div>
+<p>A model can respond to what you just said because your words are part of its input. Even with W fixed, a new context can change h and the prediction.</p>
+<details><summary>Optional · Why does training usually need more memory for parameters?</summary>
+<p>The Adam optimiser keeps moving averages of gradients and squared gradients per parameter. Each fp16 or fp32 value takes 2 or 4 bytes respectively. This mixed-precision example assumes no extra master copy of the weights.</p>
 <div class="table-wrap"><table><thead><tr><th>Item</th><th>Training</th><th>Inference</th></tr></thead><tbody><tr><th>parameters</th><td>1×</td><td>1×</td></tr><tr><th>gradients</th><td>1×</td><td>not needed</td></tr><tr><th>Adam first/second moments</th><td>1× each</td><td>not needed</td></tr><tr><th>total memory</th><td>about 4× (about 3× with mixed precision)</td><td>about 1×</td></tr><tr><th>dropout</th><td>on</td><td>off</td></tr></tbody></table></div>
 <div class="math">Estimate with 10⁹ parameters and a few bytes per number:<br>inference fp16: 2 B × 10⁹ = 2 GB<br>training (fp32 parameters + gradients + Adam first and second moments): (4 + 4 + 4 + 4) B × 10⁹ = 16 GB<br>mixed precision (parameters and gradients fp16, optimiser state fp32): (2 + 2 + 4 + 4) B = 12 GB</div>
 <p>The table’s “about 4×” is relative to fp32 inference (4 B per parameter); against fp16 inference (2 B) it is 8×. Only parameter-related memory is counted; activations, temporary buffers and fragmentation are extra (covered in lecture 5).</p>
+</details>
 
 <h2 id="part-14">Concept 13: vanishing and exploding gradients</h2>
-<p class="def"><strong>Definition:</strong> backpropagation <strong>multiplies</strong> layer by layer. If each layer’s factor is slightly below 1 the product decays exponentially with depth (vanishing); slightly above 1 it grows exponentially (exploding).</p>
-<p><strong>Why it is needed:</strong> it explains “why going deeper can make things worse” and “why RNNs forget early information”, and it explains why residuals and normalisation must exist.</p>
-<div class="math">factor 0.5 per layer, 10 layers: 0.5¹⁰ ≈ 9.8×10⁻⁴　→ the lowest layers get almost no gradient<br>factor 2.0 per layer, 10 layers: 2¹⁰ = 1024　→ parameters are thrown off<br>close to 1 is also risky: 0.9¹⁰ ≈ 0.349, 1.1¹⁰ ≈ 2.594</div>
+<p>Recall the chain rule. A weight affects a score and the score affects the loss, so we multiply two rates. If each layer halves a gradient along one path back, how much signal reaches the earliest layers?</p>
+<div class="math">Start at 1 and multiply by 0.5 at each of 10 layers　0.5¹⁰ ≈ 0.001<br>Start at 1 and multiply by 2 at each of 10 layers　2¹⁰ = 1024</div>
+<p>The first illustrates <strong>vanishing gradients</strong>. Early weights may barely move. The second illustrates <strong>exploding gradients</strong>. An update can go too far. This simplified example follows one path. In a network, several paths may contribute.</p>
+<p>A residual connection adds a layer’s input back to its output, providing a direct route for gradients. Gradient clipping scales down excessively large gradients to limit the risk of large updates.</p>
+<details><summary>Optional · How do small differences accumulate?</summary>
 <div class="table-wrap"><table><thead><tr><th>factor per layer</th><th>1 layer</th><th>5 layers</th><th>10 layers</th></tr></thead><tbody><tr><th scope="row">0.5</th><td>0.500</td><td>0.031</td><td>0.0010</td></tr><tr><th scope="row">0.9</th><td>0.900</td><td>0.590</td><td>0.349</td></tr><tr><th scope="row">1.1</th><td>1.100</td><td>1.611</td><td>2.594</td></tr><tr><th scope="row">2.0</th><td>2</td><td>32</td><td>1024</td></tr></tbody></table></div>
 <p>Two concrete 6-layer networks: 0.6 per layer → 0.6⁶ = 0.0467, only 4.7% of the gradient survives; 1.5 per layer → 1.5⁶ = 11.39, amplified more than tenfold. Note that 0.9 looks “very close to 1” yet after 10 layers only a third remains.</p>
-<div class="grid"><div class="layer"><strong>Vanishing gradients</strong><br>layers near the input stop learning; the symptom is “deeper is worse”.</div><div class="layer"><strong>Exploding gradients</strong><br>the loss turns into NaN and numbers blow up; gradient clipping is the usual remedy.</div></div>
-<p>The Transformer’s three answers (all revisited later): the residual’s 1 + f′(x) provides a direct path; LayerNorm stabilises each layer’s scale; attention makes the distance between any two positions constant.</p>
+</details>
 
 <h2 id="part-15">Concept 14: overfitting and regularisation</h2>
-<p class="def"><strong>Definition:</strong> <strong>overfitting</strong> means a model does very well on training data and worse on new data; <strong>regularisation</strong> limits rote memorisation, for example dropout, label smoothing and weight decay.</p>
-<p><strong>Why it is needed:</strong> language models have far more parameters than samples, so without constraints they easily memorise details of the training text.</p>
-<div class="math">Example: training loss falls from 2.0 to 0.3 while validation loss rises from 2.1 to 2.6 → classic overfitting</div>
-<div class="math">Dropout with p = 0.1, concretely (during training):<br>activations a = [2.0, 0.5, 1.2, 3.0], drawn mask [1, 0, 1, 1]<br>kept values divided by (1 − p) = 0.9: a′ = [2.222, 0, 1.333, 3.333]<br>at inference nothing is dropped and nothing is scaled, because 2.222 × 0.9 = 2.0 keeps the expectation</div>
+<p><strong>Does the rise from 31.3% to 46.4% for “cute” prove that the model fills blanks better?</strong> We only repeated a sentence it just practised. A <strong>validation set</strong> contains examples held out from parameter updates. Applying what was learned to fresh examples is called <strong>generalisation</strong>.</p>
+<div class="math">Training loss　2.0 → 0.3　better on practised examples<br>Validation loss　2.1 → 2.6　worse on unseen examples</div>
+<p>If that gap keeps growing, suspect <strong>overfitting</strong>. You can keep the version with better validation performance or use <strong>regularisation</strong> to reduce dependence on training details. For instance, dropout randomly zeros some intermediate results during training so later layers rely less on any particular feature.</p>
+<details><summary>Optional · How do dropout and label smoothing work?</summary>
+<div class="math">Dropout with p = 0.1, concretely (during training):<br>activations a = [2.0, 0.5, 1.2, 3.0], drawn mask [1, 0, 1, 1]<br>kept values divided by (1 − p) = 0.9: a′ = [2.222, 0, 1.333, 3.333]<br>at inference nothing is dropped and nothing is scaled, because 2.222 × 0.9 ≈ 2.0 keeps the expectation</div>
+<p>Label smoothing spreads some target mass across the vocabulary. Split 0.1 into 4 shares of 0.025. The target gets 0.9 + 0.025 = 0.925. Loss is now the sum of each −ln p weighted by these targets. The two predictions below are [0.99, 0.005, 0.003, 0.002] and [0.05, 0.9, 0.03, 0.02].</p>
 <div class="math">Label smoothing ε = 0.1, K = 4: the correct class targets 0.925 and the rest 0.025 each<br>a confident correct prediction (p(correct) = 0.99): cross-entropy rises from 0.010 to 0.442 — smoothing deliberately lowers the “full marks” reward to prevent overconfidence<br>when wrong (p(correct) = 0.05): it falls slightly from 2.996 to 2.959</div>
+</details>
 
 <h2 id="part-16">Stringing the 14 concepts together: one complete update</h2>
-<p>The order is fixed: forward (concepts 3–6) → loss (7) → backward (8, 9) → update (10) → next batch (11). Toggle below to compare the same forward pass before and after the update:</p>
+<p>Keep the input fixed and compare three cases. Both updates start from the original W and take one step each. Follow “cute”, then see why the probability of “soft” also changes.</p>
 <input type="radio" name="upd" id="upd-before" checked>
+<input type="radio" name="upd" id="upd-single">
 <input type="radio" name="upd" id="upd-after">
-<div class="controls" role="group" aria-label="Before and after the update"><span>View:</span><label for="upd-before">before update</label><label for="upd-after">after update</label></div>
+<div class="controls" role="group" aria-label="Before and after the update"><span>View:</span><label for="upd-before">before update</label><label for="upd-single">Only top left</label><label for="upd-after">Update all 8</label></div>
 <div class="panel panel-upd-before">
-<h3 id="part-17">Before: the correct answer “cute” has only 31.3%</h3>
+<h3 id="part-17">Before · “cute” ranks second</h3>
 <div class="bars"><div class="barrow"><span>cute</span><div class="track"><div class="fill" style="width:31.3%"></div></div><span>31.3%</span></div><div class="barrow"><span>soft</span><div class="track"><div class="fill" style="width:34.9%"></div></div><span>34.9%</span></div><div class="barrow"><span>reading</span><div class="track"><div class="fill" style="width:14.3%"></div></div><span>14.3%</span></div><div class="barrow"><span>is</span><div class="track"><div class="fill" style="width:19.5%"></div></div><span>19.5%</span></div></div>
-<p>Cross-entropy L = 1.163; the model prefers “soft”, so it is wrong.</p>
+<p>W₁₁ = 1.0000, the score of “cute” is 0.440 and loss is 1.163. Computing gradients alone leaves the prediction unchanged.</p>
+</div>
+<div class="panel panel-upd-single">
+<p><strong>Only the top left changes · “cute” takes the lead</strong></p>
+<div class="bars"><div class="barrow"><span>cute</span><div class="track"><div class="fill" style="width:39.1%"></div></div><span>39.1%</span></div><div class="barrow"><span>soft</span><div class="track"><div class="fill" style="width:30.9%"></div></div><span>30.9%</span></div><div class="barrow"><span>reading</span><div class="track"><div class="fill" style="width:12.7%"></div></div><span>12.7%</span></div><div class="barrow"><span>is</span><div class="track"><div class="fill" style="width:17.3%"></div></div><span>17.3%</span></div></div>
+<p>W₁₁ ≈ 1.6875, the score of “cute” is about 0.784 and loss is about 0.940. “Soft” still scores 0.550, but its share falls because the softmax denominator grew.</p>
 </div>
 <div class="panel panel-upd-after">
-<h3 id="part-18">After one update: the correct answer rises to 46.4%</h3>
+<h3 id="part-18">Update all 8 · “cute” rises to 46.4%</h3>
 <div class="bars"><div class="barrow"><span>cute</span><div class="track"><div class="fill" style="width:46.4%"></div></div><span>46.4%</span></div><div class="barrow"><span>soft</span><div class="track"><div class="fill" style="width:25.6%"></div></div><span>25.6%</span></div><div class="barrow"><span>reading</span><div class="track"><div class="fill" style="width:12.1%"></div></div><span>12.1%</span></div><div class="barrow"><span>is</span><div class="track"><div class="fill" style="width:15.9%"></div></div><span>15.9%</span></div></div>
-<p>Cross-entropy L = 0.768, a drop of 34.0%. All that from nudging 8 parameters once.</p>
+<p>W₁₁ is again about 1.6875. The other weight for “cute” now changes too, lifting its score to about 0.907. The score of “soft” falls to about 0.313. Loss is about 0.768.</p>
 </div>
+<details><summary>Check yourself · If we skip the update after backpropagation, will the prediction change?</summary>
+<p>No. Here the same h and W give the same scores. <a href="#part-10">Backpropagation</a> computes gradients. The <a href="#part-11">optimiser step</a> writes to W.</p>
+</details>
+<details><summary>Check yourself · What if the text continued with “soft”?</summary>
+<p>The prefix and W are the same, so the probabilities stay fixed. The target is now [0, 1, 0, 0]. The score gradient for “soft” is about 0.3489 − 1 = −0.6511. The direction reverses. This is why we train on many examples.</p>
+</details>
 
 <h2 id="part-19">How this relates to the Transformer</h2>
-<div class="table-wrap"><table><thead><tr><th>Here</th><th>A real Transformer</th></tr></thead><tbody><tr><td>h = [0.5, −0.3] (2 dimensions)</td><td>the hidden representation at the last position (e.g. 4096 dimensions), produced by attention + FFN</td></tr><tr><td>W is 2×4</td><td>the output projection d_model × V, where V can exceed a hundred thousand</td></tr><tr><td>softmax over 4 words</td><td>softmax over the whole vocabulary</td></tr><tr><td>target “cute”</td><td>the real next token in the training data</td></tr><tr><td>−ln p</td><td>the same cross-entropy, averaged over all positions</td></tr></tbody></table></div>
-<p>All the structures later in lecture 1 (multi-head, positional encoding, residuals, LayerNorm) solve one problem: <strong>how to compute h better</strong>. Going from h to probabilities, to loss, to an update is exactly this section’s flow, unchanged.</p>
-<p class="source">This section is general machine-learning background, not slide content. Every number was recomputed and checked with a script; the learning rate is a large value chosen for visibility, whereas real training often uses something around 1e−4 with warmup and decay.</p>
+<p>We started with h already computed. The rest of Lecture 1 explores how the earlier layers turn text into an h at each position. During language model training, many positions can take part in this fill-in exercise, each using only its permitted context.</p>
+<div class="table-wrap"><table><thead><tr><th>Here</th><th>A real Transformer</th></tr></thead><tbody><tr><td>h = [0.5, −0.3] (2 dimensions)</td><td>the hidden representation at the current position (e.g. 4096 dimensions), produced by attention and a feed-forward network (FFN)</td></tr><tr><td>W is 2×4</td><td>the output projection d_model × V, where V can exceed a hundred thousand</td></tr><tr><td>softmax over 4 words</td><td>softmax over the whole vocabulary</td></tr><tr><td>target “cute”</td><td>the real next token in the training data</td></tr><tr><td>−ln p</td><td>the same cross-entropy, averaged over positions included in the loss</td></tr></tbody></table></div>
+<p>When earlier layers are trainable, backpropagation passes the gradient with respect to h back through them. This connects learning a better representation to raising the target token’s probability.</p>
+<p class="source">Supplementary machine learning background with synthetic examples for practice, outside the numbered slide sections.</p>
 </section>

@@ -17,13 +17,39 @@ for(const javaScriptEnabled of [true,false]) for(const width of [1440,390]) {
    expect(sizes.full,`${url}: document overflow`).toBeLessThanOrEqual(sizes.view+1);
   }
   await page.goto('http://127.0.0.1:18766/topics/cme295/basics.html');
+  await expect(page.locator('.panel-upd-before')).toBeVisible();
+  await page.locator('label[for=upd-single]').click();
+  await expect(page.locator('.panel-upd-single')).toBeVisible();
+  await expect(page.locator('.panel-upd-single')).toContainText('39.1%');
+  await expect(page.locator('.panel-upd-before')).toBeHidden();
   await page.locator('label[for=upd-after]').click();
   await expect(page.locator('.panel-upd-after')).toBeVisible();
+  await expect(page.locator('.panel-upd-single')).toBeHidden();
   await expect(page.locator('.panel-upd-before')).toBeHidden();
+  await page.goto('http://127.0.0.1:18766/topics/cme295/mask.html');
+  await expect(page.locator('#mask-2')).toBeChecked();
+  const maskTargets=['喜欢','熊','。','[EOS]'];
+  for(const [index,target] of maskTargets.entries()){
+   const position=index+1;
+   await page.locator(`label[for=mask-${position}]`).click();
+   const row=page.locator('#mask .mask tbody tr').nth(index);
+   await expect(row).toHaveCSS('outline-style','solid');
+   await expect(row.locator('td')).toHaveText([...maskTargets.map((_,column)=>column<=index?'可读':'遮住'),target]);
+   await expect(page.locator('#mask .mask-desc:visible')).toHaveCount(1);
+   await expect(page.locator(`#mask .desc-${position}`)).toBeVisible();
+  }
   await page.goto('http://127.0.0.1:18766/topics/cme295/attention.html');
   await page.locator('label[for=qpreset-2]').click();
   await expect(page.locator('.panel-p2')).toBeVisible();
   await expect(page.locator('.panel-p2')).toContainText('0.955, 0.277');
+  const weightTable=page.locator('.panel-p2 .attn-weights');
+  const positions=await weightTable.locator('tbody th').evaluateAll(cells=>cells.map(cell=>{
+   const {left,top}=cell.getBoundingClientRect();
+   return {left,top};
+  }));
+  expect(new Set(positions.map(position=>position.left)).size).toBe(width===390?3:1);
+  expect(new Set(positions.map(position=>position.top)).size).toBe(width===390?1:3);
+  expect(await weightTable.evaluate(table=>table.parentElement.scrollWidth<=table.parentElement.clientWidth)).toBe(true);
   if(javaScriptEnabled) {
    await expect(page.locator('#slider-demo')).toBeVisible();
    await page.locator('#q1').fill('0');
@@ -101,7 +127,21 @@ for(const javaScriptEnabled of [true,false]) for(const width of [1440,390]) {
    await expect(page.locator(`.kl-direction-panel-${preset}`)).toBeVisible();
   }
   await expect(page.locator('.kl-direction-panel-0')).toContainText('0.0000');
-  await page.goto('http://127.0.0.1:18766/topics/cme295/l3-pretraining.html');
+  for(const prefix of ['en/','']){
+   await page.goto(`http://127.0.0.1:18766/${prefix}topics/cme295/l3-pretraining.html`);
+   const panel=page.locator('.l3-prefix:visible');
+   const rows=page.locator('.l3-causal tbody tr');
+   await expect(rows).toHaveCount(4);
+   for(const [index,target] of ['A','teddy','bear','[EOS]'].entries()){
+    const cells=rows.nth(index).locator('td');
+    await expect(cells).toHaveText([...Array(index+1).fill('✓'),...Array(3-index).fill('×'),target]);
+    await expect(cells).toHaveClass([...Array(index+1).fill('allowed'),...Array(3-index).fill('blocked'),'']);
+    await page.locator(`label[for=prefix-step-${index}]`).click();
+    await expect(panel.locator('.masked')).toHaveCount(3-index);
+    await expect(panel.locator('strong').first()).toHaveText(target);
+    await expect(panel.locator('strong').last()).toHaveText(['0.6931','1.3863','0.2231','0.6931'][index]);
+   }
+  }
   await page.locator('label[for=bpb-normalize-1]').click();
   await expect(page.locator('.bpb-normalize-panel-1')).toContainText('0.4322');
   await expect(page.locator('.bpb-normalize-panel-1')).toBeVisible();
@@ -109,7 +149,16 @@ for(const javaScriptEnabled of [true,false]) for(const width of [1440,390]) {
   await page.locator('label[for=bpb-normalize-2]').click();
   await expect(page.locator('.bpb-normalize-panel-2')).toContainText('0.5194');
   await expect(page.locator('.l3-figure-scroll')).toHaveCount(3);
-  await page.goto('http://127.0.0.1:18766/topics/cme295/l3-data.html');
+  for(const prefix of ['en/','']){
+   await page.goto(`http://127.0.0.1:18766/${prefix}topics/cme295/l3-data.html`);
+   const contextPanel=page.locator('.l3-context:visible');
+   for(const [index,size] of [3,6,9].entries()){
+    await page.locator(`label[for=context-window-${index}]`).click();
+    await expect(contextPanel.locator('.inside')).toHaveCount(size);
+    if(size===9) await expect(contextPanel.locator('strong')).toContainText('Polar');
+    else await expect(contextPanel).not.toContainText('Polar');
+   }
+  }
   await expect(page.locator('.l3-figure-scroll')).toHaveCount(3);
   await page.locator('label[for=mix-ratio-1]').click();
   await expect(page.locator('.mix-ratio-panel-1')).toContainText('46.2%');
@@ -117,7 +166,15 @@ for(const javaScriptEnabled of [true,false]) for(const width of [1440,390]) {
   await expect(page.locator('.mix-ratio-panel-0')).toBeHidden();
   await page.locator('label[for=mix-ratio-2]').click();
   await expect(page.locator('.mix-ratio-panel-2')).toContainText('63.2%');
-  await page.goto('http://127.0.0.1:18766/topics/cme295/l3-sft.html');
+  for(const prefix of ['en/','']){
+   await page.goto(`http://127.0.0.1:18766/${prefix}topics/cme295/l3-sft.html`);
+   const boundary=page.locator('.l3-panel[class*="sft-boundary"]:visible');
+   for(const [index,loss] of ['0.6020','0.3406','0.1643'].entries()){
+    await page.locator(`label[for=sft-boundary-${index}]`).click();
+    await expect(boundary.locator('.scored')).toHaveCount(4-index);
+    await expect(boundary).toContainText(loss);
+   }
+  }
   await expect(page.locator('.article-heading .eyebrow')).toContainText('Lecture 3');
   await expect(page.locator('.l3-figure-scroll')).toHaveCount(3);
   await page.locator('label[for=prompt-share-2]').click();
@@ -128,10 +185,43 @@ for(const javaScriptEnabled of [true,false]) for(const width of [1440,390]) {
   await expect(page.locator('.loss-mask-panel-0')).toContainText('1.0533');
   await page.locator('label[for=loss-mask-1]').click();
   await expect(page.locator('.loss-mask-panel-1')).toContainText('0.3406');
+  for(const prefix of ['','en/']){
+   await page.goto(`http://127.0.0.1:18766/${prefix}topics/cme295/l3-lora.html`);
+   for(const [index,count] of ['65,536','131,072','524,288'].entries()){
+    await page.locator(`label[for=lora-rank-${index}]`).click();
+    await expect(page.locator('.l3-rank:visible')).toContainText(count);
+    await page.locator(`label[for=lora-vector-${index}]`).click();
+    await expect(page.locator('.l3-vector:visible > div:last-child span')).toHaveText([
+     ['2.2','1.4','0.6','0.9'],['1','1','0','1'],['0.8','1.6','-0.6','1.1']
+    ][index]);
+   }
+   await page.goto(`http://127.0.0.1:18766/${prefix}topics/cme295/l3-preferences.html`);
+   for(const [index,result] of ['chosen = A · rejected = C','chosen = C · rejected = A',prefix?'Review votes':'待复核'].entries()){
+    await page.locator(`label[for=preference-votes-${index}]`).click();
+    await expect(page.locator('.l3-votes:visible strong')).toContainText(result);
+   }
+   await page.goto(`http://127.0.0.1:18766/${prefix}topics/cme295/l3-dpo.html`);
+   await expect(page.locator('.rlhf-map')).toHaveCount(2);
+   for(const [index,value] of ['0.4055','0.6931','0.4557'].entries()){
+    await page.locator(`label[for=dpo-ratio-${index}]`).click();
+    await expect(page.locator('.l3-panel[class*="dpo-ratio"]:visible')).toContainText(value);
+   }
+  }
   await page.goto('http://127.0.0.1:18766/topics/cme295/l3-rlhf.html');
   await page.locator('label[for=preference-gap-2]').click();
   await expect(page.locator('.preference-gap-panel-2')).toContainText('0.8808');
-  await page.goto('http://127.0.0.1:18766/topics/cme295/l3-reasoning.html');
+  await expect(page.locator('.rlhf-map')).toHaveCount(3);
+  for(const [index,value] of [[1,'0.7036'],[2,'0.4145'],[0,'0.8000']]){
+   await page.locator(`label[for=kl-tradeoff-${index}]`).click();
+   await expect(page.locator('.l3-panel[class*="kl-tradeoff"]:visible')).toContainText(value);
+  }
+  for(const prefix of ['en/','']){
+   await page.goto(`http://127.0.0.1:18766/${prefix}topics/cme295/l3-reasoning.html`);
+   for(const [index,value] of ['0.5774','1.0000','-0.5774'].entries()){
+    await page.locator(`label[for=verifier-${index}]`).click();
+    await expect(page.locator('.l3-panel[class*="verifier-panel"]:visible tbody tr:nth-child(2) td:last-child')).toHaveText(value);
+   }
+  }
   await page.locator('label[for=group-advantage-1]').click();
   await expect(page.locator('.group-advantage-panel-1')).toContainText('组内没有差异');
   await page.goto('http://127.0.0.1:18766/topics/cme295/l2-moe.html');
@@ -193,6 +283,69 @@ for(const javaScriptEnabled of [true,false]) for(const width of [1440,390]) {
   await context.close();
  });
 }
+
+test('attention projections reproduce the map, presets and live slider outputs',async({page})=>{
+ const inputs=[[1,0,0],[0,1,0],[1,1,1]];
+ const project=matrix=>inputs.map(row=>matrix[0].map((_,column)=>
+  row.reduce((sum,value,index)=>sum+value*matrix[index][column],0)));
+ const queries=project([[1,0],[0,1],[1,1]]);
+ const keys=project([[1,0],[0,1],[0,0]]);
+ const values=project([[1,0],[0,2],[0,-1]]);
+ const attention=query=>{
+  const dots=keys.map(key=>key.reduce((sum,value,index)=>sum+value*query[index],0));
+  const scaled=dots.map(dot=>dot/Math.sqrt(query.length));
+  const exponentials=scaled.map(Math.exp);
+  const total=exponentials.reduce((sum,value)=>sum+value,0);
+  const weights=exponentials.map(value=>value/total);
+  const output=values[0].map((_,column)=>weights.reduce((sum,weight,index)=>sum+weight*values[index][column],0));
+  const percent=weights.map(weight=>`${(100*weight).toFixed(2)}%`);
+  const steps=scaled.flatMap((score,index)=>[
+   score.toFixed(4),
+   score===0?'exp(0) = 1':`exp(${score.toFixed(4)}) ≈ ${exponentials[index].toFixed(4)}`,
+   `${exponentials[index].toFixed(4)} ÷ ${total.toFixed(4)}`,
+   percent[index],
+  ]);
+  return {percent,steps,total:total.toFixed(4),vector:`[${output.map(value=>value.toFixed(3)).join(', ')}]`};
+ };
+ for(const prefix of ['','en/']){
+  await page.goto(`http://127.0.0.1:18766/${prefix}topics/cme295/attention.html`);
+  for(const [index,query] of queries.entries()){
+   const {percent,vector}=attention(query);
+   await expect(page.locator('.attn-map tbody tr').nth(index).locator('td')).toHaveText(percent);
+   await expect(page.locator('#attention')).toContainText(`z${'₁₂₃'[index]} ≈ ${vector}`);
+  }
+  const presets=[[1,0],[2,-2],[0,0],[2,2],[-2,2]];
+  for(const [index,query] of presets.entries()){
+   await page.locator(`label[for=qpreset-${index+1}]`).click();
+   const {steps,total,vector}=attention(query);
+   const panel=page.locator('#attention .panel:visible');
+   await expect(panel.locator('.math')).toContainText(vector);
+   await page.locator('#q1').fill(String(query[0]));
+   await page.locator('#q2').fill(String(query[1]));
+   for(const demo of [panel,page.locator('#slider-demo')]){
+    await expect(demo.locator('tbody td:nth-last-child(-n+4)')).toHaveText(steps);
+    await expect(demo.locator('tfoot b')).toHaveText(total);
+   }
+   await expect(page.locator('#attention-result')).toContainText(vector);
+  }
+  await page.locator('#reset').click();
+  await expect(page.locator('#attention-result')).toContainText(attention(queries[0]).vector);
+ }
+});
+
+test('causal mask tables show the softmax of each score treatment',async({page})=>{
+ const scores=[0,1,3,0];
+ const cases=[scores,...[0,-Infinity].map(fill=>scores.map((score,column)=>column<2?score:fill))];
+ for(const prefix of ['','en/']){
+  await page.goto(`http://127.0.0.1:18766/${prefix}topics/cme295/mask.html`);
+  for(const [index,values] of cases.entries()){
+   const exponentials=values.map(Math.exp);
+   const sum=exponentials.reduce((total,value)=>total+value,0);
+   const expected=exponentials.map(value=>value===0?'0%':`${(100*value/sum).toFixed(1)}%`);
+   await expect(page.locator('.mask-comparison tbody tr').nth(index).locator('td')).toHaveText(expected);
+  }
+ }
+});
 
 test('system dark preference is readable without scripts',async({browser})=>{
  const context=await browser.newContext({javaScriptEnabled:false,colorScheme:'dark',viewport:{width:390,height:900}});

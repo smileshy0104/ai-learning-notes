@@ -15,9 +15,36 @@ tags: [DPO, Reference model, Preference optimization]
 
 PDF pages 87–90. Classic RLHF often trains an RM and then optimises a policy, which is heavy in engineering and tuning. DPO (Direct Preference Optimization) re-expresses the preference objective so a language model can be optimised directly on preference pairs, without fitting an explicit reward model separately.
 
-**That does not remove the reference model**: standard DPO still uses the frozen reference model’s answer probabilities as its baseline. Nor does “no reward model” mean “no preference labels”.
+Recall [the RLHF chapter](l3-rlhf.html). Asked for a teddy bear activity, a person chose A (“read a storybook together”) over B (“stop wasting time with it”). Can we use that vote directly to teach the writer?
 
-## 2. The objects in the formula
+<figure class="rlhf-map"><figcaption>Figure 1 · Two ways to use the same vote</figcaption><div><span>Classic RLHF<br>A wins</span><b>→</b><span>Train a scorer to rate fresh answers</span><b>→</b><strong>Optimise the policy with rewards</strong></div><div><span>Offline DPO<br>A wins</span><b>→</b><span>Compare probability changes for A and B</span><b>→</b><strong>Update the policy with a pairwise loss</strong></div></figure>
+
+“Direct” means we can compute the generator’s loss from preference data. Standard offline DPO skips training a separate scorer and sampling fresh responses during each update. It still needs labels and baseline probabilities from a frozen reference.
+
+### Why look back at the starting point?
+
+Suppose A is now twice as likely as B. If they started equal, A gained ground. If A was originally four times as likely, it lost ground. The same current odds tell two different stories.
+
+## 2. Why do we need four probabilities for one pair?
+
+Use teacher forcing as in pretraining. Both models read the prompt followed by each recorded answer and look up the probability of each target token. Here are synthetic values.
+
+<figure class="rlhf-map"><figcaption>Figure 2 · Read across each answer, then compare the factors</figcaption><div><span>A · chosen<br>Reference 0.2</span><b>→</b><span>Policy 0.4</span><b>→</b><strong>2 × original</strong></div><div><span>B · rejected<br>Reference 0.2</span><b>→</b><span>Policy 0.1</span><b>→</b><strong>0.5 × original</strong></div></figure>
+
+The A/B ratio grew by a factor of `2 ÷ 0.5 = 4`. The reference remains frozen, so its log probabilities can be cached. Both answers contribute gradients through the current policy.
+
+### Where does a whole answer probability come from?
+
+Use a synthetic split `read / together / [EOS]` for a shortened A. Each step sees prompt x and the recorded prefix.
+
+```text
+P(A | x) = P(read | x) × P(together | x, read) × P([EOS] | x, read, together)
+         = 0.8 × 0.625 × 0.8 = 0.4
+```
+
+The prompt supplies context. Only answer tokens enter the product. Long products can underflow, so implementations sum natural log probabilities. Averaging per token changes comparisons across lengths.
+
+### Writing the comparison as a formula
 
 - x: the prompt.
 - y_w, y_l: the better and worse answers to the same prompt.
@@ -31,7 +58,11 @@ m = β [ln(πθ(y_w|x)/π_ref(y_w|x))
 L_DPO (DPO loss) = −E ln σ(m)
 ```
 
-The slides read `β ln(πθ/π_ref)` as a kind of implicit reward, which is why the pairwise structure matches Bradley–Terry.
+Each term inside the brackets takes the natural log of the change factor. Doubling gives a positive value, halving gives a negative value, and no change gives zero. β scales the difference before the sigmoid. The learning rate controls the optimiser’s step size.
+
+Recall how Bradley–Terry subtracts two reward scores before applying a sigmoid. PDF page 87 treats `β ln(πθ/π_ref)` as an **implicit reward**. Subtracting these rewards gives m. Any added term depending only on the shared prompt cancels.
+
+`σ(m)` is the pairwise model’s probability for the label “A wins”. Since A was chosen, a higher probability lowers `−ln σ(m)`. The expectation averages over preference pairs.
 
 ## 3. A probability example you can compute by hand
 
@@ -53,7 +84,22 @@ m=0.5[ln2−ln0.5]=ln2≈0.6931
 new loss=−ln(2/3)≈0.4055
 ```
 
-What is constructed here is “a possible state after an update”; it does not claim that one optimiser step lands exactly on these probabilities.
+The generator assigns A probability 0.4 among all possible answers. The pairwise model assigns about 66.67% to the label “A wins” for this pair. These describe different events. The final row is a hypothetical comparison point.
+
+### Supplementary example with one gradient step
+
+Start again at the initial policy. Keep the other answers at a combined 0.6 and share the remaining 0.4 between A and B. Turn one dial z up to move probability from B to A.
+
+```text
+P(A) = 0.4 × σ(z)       P(B) = 0.4 × (1 − σ(z))
+At z = 0 each gets 0.2
+```
+
+The reference assigns equal probabilities and the policy has `ln[P(A)/P(B)] = z`, so `m = 0.5 × z`.
+
+<details><summary>Why turn z up?</summary><p>For this pair L = −ln σ(0.5z). The chain rule gives dL/dz = 0.5 × [σ(0.5z) − 1]. At z = 0 this is −0.25. A small increase in z lowers the loss.</p></details>
+
+With a teaching learning rate of 1, `z = 0 − 1 × (−0.25) = 0.25`. A now gets about 0.2249 and B gets 0.1751. Loss falls from 0.6931 to 0.6326. The human choice supplied the training signal without a separate scorer. Real models update shared parameters, so other answers can move too.
 
 ## 4. What change is actually encouraged?
 
@@ -61,7 +107,17 @@ The objective encourages the winner’s log-probability to rise relative to the 
 
 **The accurate statement is that the relative gap widens**, not that “the winner’s absolute probability always rises and the loser’s always falls”. Shared parameters and normalisation can make the actual movement more complicated.
 
-A complete answer probability is usually the product of per-token conditional probabilities; implementations sum log-probabilities. You cannot substitute one position’s top softmax value for the whole answer’s probability, nor quietly switch to a per-token average variant without saying so.
+### Can A become less likely while loss falls?
+
+Keep both reference probabilities at 20% and β at 0.5. Switch among independent scenarios. Read A first, then A/B, then loss.
+
+<!-- lab:l3-dpo-ratio -->
+
+- **A rises, B falls.** A/B grows from 1 to 4 and loss falls to 0.4055.
+- **Both rise.** A and B each reach 30%. A/B stays at 1 and loss stays at 0.6931.
+- **Both fall.** A drops to 15%, B to 5%, and other answers take 80%. A/B reaches 3 and loss falls to 0.4557.
+
+Even if this pair’s loss improves, sample fresh answers to see where the remaining probability went.
 
 ## 5. Compared with the other methods
 
@@ -81,6 +137,9 @@ Slide 88 stresses that results depend on task and implementation; there is no ab
 When evaluating, fix data quality, initialisation, compute budget and target task; check length bias, refusal behaviour and regressions in other abilities; do not compare training-loss numbers alone.
 
 ## Check your understanding
+
+<details><summary>If both models already favour A but are identical, why is σ(m) still 0.5?</summary><p>Both ratios against the reference equal 1. Their logs are zero, so m is zero. Nothing has changed relative to the starting point.</p></details>
+<details><summary>What if we discard B and imitate A?</summary><p>That allows SFT on A but removes the comparison. If both probabilities rise proportionally, imitation loss on A falls while the DPO loss stays fixed.</p></details>
 
 <details><summary>Are DPO’s winner and loser regenerated during training?</summary><p>Standard offline DPO uses fixed preference pairs; online or iterative variants can collect fresh data, and which one is used must be stated.</p></details>
 <details><summary>Why can the reference probability not simply be dropped?</summary><p>The standard objective compares probability changes relative to the reference. Dropping it changes the objective and the meaning of the constraint, so it is no longer the recipe described here.</p></details>

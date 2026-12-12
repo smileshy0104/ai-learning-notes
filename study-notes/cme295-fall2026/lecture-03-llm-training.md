@@ -80,7 +80,11 @@ PDF 第 8–22 页。预训练用大量文本和代码建立可复用的语言�
 
 - 模型在每个位置输出的是**词表上的一整条概率分布**，不是一个答案，也不是一个分数。
 - 训练只检查这条分布**给真实 token 打了多少概率**，其余候选只通过"抢走"这份概率间接影响损失。
-- 参数更新来自这个概率对参数的**梯度**，而不是把正确 token 直接写进权重。
+- 反向传播计算**损失对参数的梯度**，优化器据此更新权重。
+
+拿一张纸盖住 `A teddy bear` 的后半句。只露出 A 时，你猜了 cute。现在把纸往右移一个词，你会读到自己猜的 cute，还是纸上印的 teddy？这个小动作串起了本章的三个问题。
+
+<div class="training-stages"><div><strong>下一步读什么？</strong>Teacher forcing 让模型继续读原文 teddy。</div><div><strong>刚才猜得怎么样？</strong>交叉熵看模型给原文 teddy 分配了多少概率。</div><div><strong>换了分词方式怎么比？</strong>BPB 把同一段原文的总损失换算到每个字节。</div></div>
 
 ### 2. 一次预测：从 logits 到交叉熵
 
@@ -98,7 +102,7 @@ softmax 把任意实数 logits 变成和为 1 的概率：
 ```text
 p_i = exp(z_i) / Σ_j exp(z_j) - softmax 函数的数学表达式
 Σ exp(z) = 7.3891 + 2.7183 + 1.6487 + 1.0000 = 12.7561
-p = [0.5793, 0.2131, 0.1293, 0.0784]        和为 1
+p ≈ [0.5793, 0.2131, 0.1293, 0.0784]        舍入前和为 1
 ```
 
 真实下一词是 teddy，所以这一位置的损失只看第一项：
@@ -124,17 +128,16 @@ softmax 还有一个性质：给所有 logits 加同一个常数，概率不变�
 
 **定义：** 训练时使用数据中真实的前一个 token 作为后续预测的输入，即使模型刚才预测错了，也不把那个错误预测接回去。
 
-这句话在对比两种喂法。训练文本是 `A teddy bear`，目标是让模型学会预测每个位置的下一个词。假设模型在 A 之后更偏向 cute：
+换一组教学概率。第 2 节是单个位置的独立例子，这里和第 5 节假设模型在 A 后给 teddy 的概率只有 0.25，最看好 cute。`[BOS]` 表示序列开始，`[EOS]` 表示结束。
 
-**方式一：把模型的预测接回去（不用 teacher forcing）**
+**方式一：自由生成，接着自己写出的词往下写**
 
 ```text
-第 1 步：输入 A           → 模型猜 cute（错了）→ 采样选了 cute
-第 2 步：输入 A cute      → 模型要预测 bear
-第 3 步：输入 A cute bear → …
+第 1 步：输入 A           → 假设采样选了 cute
+第 2 步：输入 A cute      → 继续采样，可能是 bear，也可能是 dog
 ```
 
-每一步的输入都包含模型自己上一轮选出的词。错了一次，后面所有位置都在错误前缀上训练。
+自由续写时，`A cute dog` 完全说得通。只是从 cute 开始，模型看到的前缀就和这条训练样本分开了。
 
 **方式二：teacher forcing**
 
@@ -146,7 +149,7 @@ softmax 还有一个性质：给所有 logits 加同一个常数，概率不变�
 
 模型猜错了，但下一步的输入照样给真实的 teddy——错误预测被丢弃，不接回去。
 
-两种方式的区别只在"喂什么"。方式一让模型在自己的错误上继续训练：训练文本里根本没有 "A cute bear" 这种前缀，而且早期错误会一路传染。方式二让每一步的输入都是数据里的真值。
+这里的“猜错”只表示概率最高的词与原文不同。训练时可以直接从分布里取出真实词的概率，连采样这一步都可以省掉。
 
 注意，模型在 A 之后给 cute 更高概率这一步，照样算损失（−ln p(teddy)）、照样回传梯度——teacher forcing 不改变这一步，只改变下一步的输入。**错在哪、怎么改由损失和梯度负责；喂什么由 teacher forcing 负责，两件事分开。**
 
@@ -161,40 +164,63 @@ softmax 还有一个性质：给所有 logits 加同一个常数，概率不变�
 
 “forcing”不表示跳过学习或直接把正确答案写入权重，模型仍然要根据损失算梯度。
 
-**为什么这样做：** 若把模型自己的预测接回输入，第 3 个位置就要等第 2 个位置算完才能开始，整条序列只能串行训练；而且早期预测一旦错了，后面所有位置都在学"错误前缀之后该写什么"。teacher forcing 让所有位置共享同一次前向，训练可以并行，梯度集中在"给定正确前缀时选对下一个词"。
+**为什么能加速训练？** 如果要用模型刚选出的词，就得等它选完。原文却在训练开始前就已知。把输入和目标错开一位，Transformer 每一层就能并行处理所有位置。上面按步骤写是为了方便阅读。
 
 代价是训练与推理的输入分布不同：推理时的前缀来自模型自己。这个差异常称为 exposure bias 的相关问题，后续基于模型采样的训练试图减少某些失配，但并不自动消除所有误差。本讲后面的 RLHF（基于人类反馈的强化学习）、GRPO 和 on-policy 蒸馏都属于"在模型自己生成的前缀上继续训练"，可以看作对这个问题的一部分回应。
 
 ### 4. 全句已经给进去了，为什么没偷看答案？
 
-先把疑问说出来：输入 `[BOS] A teddy bear` 里确实有 teddy 和 bear。模型要预测 teddy 的那个位置，输入里就坐着 teddy 本身——这不算偷看吗？
+**因果掩码（causal mask）规定每个位置能读到哪里。** 想象给每一行各放一张纸，盖住当前词右边的所有词。读到 `A` 时，纸盖住 `teddy bear`。读到 `teddy` 时，纸只盖住 `bear`。
 
-不算。模型不是拿“整句”去预测，而是拿“每个位置各自的表示”去预测，而这些表示是用掩码算出来的，只包含它自己和前面的位置：
+“因果”指信息只能从过去和现在流向当前预测，未来的内容不能倒过来影响它。“掩码”就是这张规定哪些位置可读、哪些位置要挡住的表。
+
+**从第 2 行横着读。** 中间 4 列对应输入，✓ 表示可读，× 表示被挡住。最右列是训练时用来核对的下一个 token。
+
+<div class="l3-figure-scroll"><table class="mask l3-causal"><thead><tr><th scope="col">读到</th><th scope="col">[BOS]</th><th scope="col">A</th><th scope="col">teddy</th><th scope="col">bear</th><th scope="col">目标</th></tr></thead>
+<tbody>
+<tr><th scope="row">1 · [BOS]</th><td class="allowed">✓</td><td class="blocked">×</td><td class="blocked">×</td><td class="blocked">×</td><td>A</td></tr>
+<tr><th scope="row">2 · A</th><td class="allowed">✓</td><td class="allowed">✓</td><td class="blocked">×</td><td class="blocked">×</td><td>teddy</td></tr>
+<tr><th scope="row">3 · teddy</th><td class="allowed">✓</td><td class="allowed">✓</td><td class="allowed">✓</td><td class="blocked">×</td><td>bear</td></tr>
+<tr><th scope="row">4 · bear</th><td class="allowed">✓</td><td class="allowed">✓</td><td class="allowed">✓</td><td class="allowed">✓</td><td>[EOS]</td></tr>
+</tbody></table></div>
+
+**为什么可以看自己？** 第 2 行读到的是 `A`，要猜的是第 3 个位置的 `teddy`。输入和目标错开了一位，所以读到当前位置是安全的。每往下一行，就多允许读一个位置，所有 ✓ 连起来正好是一个下三角形。
+
+**挡住了 `teddy`，怎么还能给它 0.25 的概率？** 遮住书上的下一个词，你仍然可以从词典里猜一个词。掩码挡住的是原文第 3 个位置传来的信息。输出层仍会给整个词表打分，其中当然包括 `teddy`。训练时再用原文核对，取出它的概率算损失。
+
+<details><summary>选读 · 怎样让未来位置的注意力权重恰好为 0？</summary>
+<p>自注意力会给每个输入位置算一个分数，再用 softmax 分配权重，决定从各处读入多少信息。下面只算第 2 行，按 [BOS]、A、teddy、bear 的顺序列出一组教学分数。</p>
+<div class="math">原始分数　[0, 0, 2, 1]<br>遮住未来　[0, 0, −∞, −∞]<br>取指数　　[1, 1, 0, 0]<br>除以总和 2　[0.5, 0.5, 0, 0]</div>
+<p>把未来位置的分数设为负无穷（−∞），取指数后就得到 0。直接把分数填成 0 会怎样？因为 exp(0) = 1，四个位置会各分到 0.25，答案就泄露了。这里算的是<strong>输入位置的注意力权重</strong>，和输出层给<strong>词表候选</strong>的概率是两次不同的计算。</p>
+</details>
+
+Teacher forcing 让各行都有现成的原文输入，因果掩码在每一层自注意力里都限制各行的可见范围。这样，同一层的各行就可以并行计算。自由生成时，下一个词还没选出来，需要等它生成后才能接着读。也可以回到[第一讲的因果掩码图解](../../content/collections/cme295/mask.md)，用中文句子试一遍。
+
+#### 动手试试，把视线停在一行
+
+选第 2 行，先猜模型能看到哪些词，再切到第 3 行。实验中的概率和切分均为教学构造，空格随其后的单词一起编码。灰色方格表示未来输入，模型在当前行读不到它们。
+
+
+交互图解「实验：这一行能读到什么，又在预测谁？」见[对应章节源文档](../../content/collections/cme295/l3-pretraining.md)，构建网站后可在该章节操作。
+
+
+第 2 行给 teddy 的概率只有 0.25，所以要承担约 1.3863 的损失。切到第 3 行，真实的 teddy 仍然出现在前缀里。**第 2 行为 teddy 计分，第 3 行拿 teddy 预测 bear。** 切换按钮只是查看同一次前向计算的不同切片。
+
+把它放回矩阵里看。假设一条样本有 4 个输入位置，隐藏维度为 8，教学词表有 6 项。省略批次维和偏置，输出层的形状为：
 
 ```text
-位置 1（输入 [BOS]）的表示 = 由 [BOS] 算出
-位置 2（输入 A）     的表示 = 由 [BOS]、A 算出
-位置 3（输入 teddy） 的表示 = 由 [BOS]、A、teddy 算出
-位置 4（输入 bear）  的表示 = 由 [BOS]、A、teddy、bear 算出
+隐藏表示 H      输出权重 W      logits Z
+  4 × 8     ×     8 × 6     →    4 × 6
+逐行 softmax                     4 × 6
+每行取出目标 token 的概率         4 × 1
+逐项取 −ln，再求平均              一个数
 ```
 
-**因果掩码**做的事就是：算位置 2 的表示时，把位置 3、4 的信息挡在外面。不是“看到了但不许用”，而是位置 2 的计算里根本没有它们。
-
-<div class="l3-figure-scroll"><svg viewBox="0 0 520 244" role="img" aria-label="因果掩码矩阵：每行只允许读取当前位置及更早的列，右上方未来位置被掩码挡住" style="width:100%;max-width:520px"><text x="260" y="18" fill="var(--ink)" font-size="12.5" text-anchor="middle" font-weight="600">因果掩码：第 t 行只能读到第 1…t 列</text><text x="134" y="48" fill="var(--muted)" font-size="10.5" text-anchor="middle">1</text><text x="164" y="48" fill="var(--muted)" font-size="10.5" text-anchor="middle">2</text><text x="194" y="48" fill="var(--muted)" font-size="10.5" text-anchor="middle">3</text><text x="224" y="48" fill="var(--muted)" font-size="10.5" text-anchor="middle">4</text><text x="254" y="48" fill="var(--muted)" font-size="10.5" text-anchor="middle">5</text><text x="112" y="75" fill="var(--muted)" font-size="10.5" text-anchor="end">1</text><rect x="120" y="56" width="28" height="28" rx="3" fill="var(--accent)" stroke="var(--accent)"/><rect x="150" y="56" width="28" height="28" rx="3" fill="var(--soft)" stroke="var(--diagram-line)"/><rect x="180" y="56" width="28" height="28" rx="3" fill="var(--soft)" stroke="var(--diagram-line)"/><rect x="210" y="56" width="28" height="28" rx="3" fill="var(--soft)" stroke="var(--diagram-line)"/><rect x="240" y="56" width="28" height="28" rx="3" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="112" y="105" fill="var(--muted)" font-size="10.5" text-anchor="end">2</text><rect x="120" y="86" width="28" height="28" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="3 3"/><rect x="150" y="86" width="28" height="28" rx="3" fill="var(--accent)" stroke="var(--accent)"/><rect x="180" y="86" width="28" height="28" rx="3" fill="var(--soft)" stroke="var(--diagram-line)"/><rect x="210" y="86" width="28" height="28" rx="3" fill="var(--soft)" stroke="var(--diagram-line)"/><rect x="240" y="86" width="28" height="28" rx="3" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="112" y="135" fill="var(--muted)" font-size="10.5" text-anchor="end">3</text><rect x="120" y="116" width="28" height="28" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="3 3"/><rect x="150" y="116" width="28" height="28" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="3 3"/><rect x="180" y="116" width="28" height="28" rx="3" fill="var(--accent)" stroke="var(--accent)"/><rect x="210" y="116" width="28" height="28" rx="3" fill="var(--soft)" stroke="var(--diagram-line)"/><rect x="240" y="116" width="28" height="28" rx="3" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="112" y="165" fill="var(--muted)" font-size="10.5" text-anchor="end">4</text><rect x="120" y="146" width="28" height="28" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="3 3"/><rect x="150" y="146" width="28" height="28" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="3 3"/><rect x="180" y="146" width="28" height="28" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="3 3"/><rect x="210" y="146" width="28" height="28" rx="3" fill="var(--accent)" stroke="var(--accent)"/><rect x="240" y="146" width="28" height="28" rx="3" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="112" y="195" fill="var(--muted)" font-size="10.5" text-anchor="end">5</text><rect x="120" y="176" width="28" height="28" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="3 3"/><rect x="150" y="176" width="28" height="28" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="3 3"/><rect x="180" y="176" width="28" height="28" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="3 3"/><rect x="210" y="176" width="28" height="28" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="3 3"/><rect x="240" y="176" width="28" height="28" rx="3" fill="var(--accent)" stroke="var(--accent)"/><rect x="300" y="60" width="18" height="18" rx="3" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="326" y="74" fill="var(--muted)" font-size="10.5">可读取（含自身）</text><rect x="300" y="92" width="18" height="18" rx="3" fill="var(--accent)" stroke="var(--accent)"/><text x="326" y="106" fill="var(--muted)" font-size="10.5">对角线：自己预测下一个</text><rect x="300" y="124" width="18" height="18" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="3 3"/><text x="326" y="138" fill="var(--muted)" font-size="10.5">被挡住：未来的 token</text><text x="260" y="232" fill="var(--muted)" font-size="10.5" text-anchor="middle">位置 t 的表示只读 1…t，所以多个位置的损失可以一次并行算完</text></svg></div>
-<p class="l3-figure-caption">示意图（教学重绘）：行是做预测的位置，列是它可以读取的输入位置；右上方被挡住的就是未来</p>
-
-| 位置 | 输入 | 表示里包含 | 预测目标 |
-| --- | --- | --- | --- |
-| 1 | [BOS] | [BOS] | A |
-| 2 | A | [BOS], A | teddy |
-| 3 | teddy | [BOS], A, teddy | bear |
-| 4 | bear | [BOS], A, teddy, bear | [EOS] |
-
-看第二行：位置 2 要预测的目标是 teddy，但它的表示里只有 [BOS] 和 A——teddy 这个数字没参与位置 2 的任何计算，所以它是在真正地预测，不是抄写。每一行都一样：**要预测的那个词，永远不在自己的表示里。**
-
-这也解释了 §3 说的“并行”为什么成立：每个位置的表示只依赖它前面的位置，而前面的位置训练时都是已知的（就是数据本身），所以所有位置可以一次算完、同时得到各自的损失。生成时不行，因为下一个 token 还没选出来，后面位置的输入根本不存在。
+这里没有把 24 个数一起做 softmax。每一行各自回答一个问题，行内概率和才是 1。
 
 ### 5. 交叉熵从哪里来？
+
+**为什么只取真实词那一项，也叫交叉熵？** 把第 2 节的标签写成和词表一样长的向量。真实词 teddy 排第一，所以 `q = [1, 0, 0, 0]`，这种只有一个位置为 1 的表示叫 one-hot。交叉熵 `H(q,p) = −Σ qᵢ ln pᵢ` 用目标分布 q 给每项加权。后三项的权重都是 0，于是只剩 `−ln p(teddy)`。其他候选仍会通过 softmax 的分母影响结果。
 
 不要背公式。设序列为 x₁,…,x_T，模型参数为 θ，跟着四个问题走一遍，每一步只做一件事。单 token 的交叉熵 `−ln p(真实)` 在[第一讲概念 7](../../content/collections/cme295/basics.md#part-8)已有定义；这里推的是它对整条序列的形式。
 
@@ -252,7 +278,7 @@ L_CE（交叉熵损失）= −(1/T) Σₜ ln Pθ(xₜ | x_<t)
 
 读法：模型给 "A" 50%、"teddy" 25%、"bear" 80%、"[EOS]" 50%，整句的概率就是这四个相乘，只有 5%；平均每个 token 损失 0.7489。
 
-一个常见疑问：这四个概率不加起来不等于 1，是不是错了？不是。每个位置**自己的完整词表分布**才加起来等于 1（比如 §2 那个位置的 [0.579, 0.213, 0.129, 0.078]）；这里是从四个不同位置的分布里各取真实词那一项，所以它们之间不需要相加为 1。
+四个目标概率来自四个不同的行，所以它们加起来可以超过 1。这里也能看出，模型最没有把握的 teddy 对总损失贡献最大。
 
 #### 损失只有一个数，梯度怎样指出方向
 
@@ -287,7 +313,15 @@ L_CE（交叉熵损失）是一个数，参数有几十亿个。一个数怎么�
 - 其他三个是 +0.21、+0.13、+0.08：正数，会被压低。
 - 四个加起来 = 0：因为 softmax 要求概率总和恒为 1，抬高一个就必须压低其他——是"搬概率"，不是"造概率"。
 
-所以损失只是一个数，但梯度对每个候选都给出了方向和大小。参数更新后，teddy 的 logit 升、其他的降，下一轮 p(teddy) 就会更高。
+**补充手算。** 暂时把这四个 logits 当作可以直接调节的独立参数。取学习率 0.5，用未舍入的梯度做一步 `新 z = 旧 z − 0.5 × 梯度`。
+
+```text
+新 z ≈ [2.2104, 0.8935, 0.4354, −0.0392]
+重新做 softmax，p(teddy) 从 0.5793 升到 0.6481
+这一项损失从 0.5460 降到 0.4337
+```
+
+真实训练中优化器调整共享权重。许多样本和位置的梯度会一起作用，单个位置的损失未必每一步都下降。
 
 ### 6. Bits Per Byte：换一个分母比较
 
@@ -310,12 +344,18 @@ T：计分 token 数；B：对应原始文本的 byte 数
 <div class="l3-figure-scroll"><svg viewBox="0 0 520 226" role="img" aria-label="BPB 归一化示意：同一段 10 字节文本被切成 4 个或 2 个 token，平均 token 损失不同，但按字节归一后相同" style="width:100%;max-width:520px"><text x="260" y="18" fill="var(--ink)" font-size="12.5" text-anchor="middle" font-weight="600">同一段 10 字节文本，两种分词粒度</text><text x="112" y="58" fill="var(--muted)" font-size="11" text-anchor="end">字节</text><rect x="120" y="40" width="28" height="26" rx="3" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><text x="134" y="58" fill="var(--ink)" font-size="10.5" text-anchor="middle">A</text><rect x="150" y="40" width="28" height="26" rx="3" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><text x="164" y="58" fill="var(--ink)" font-size="10.5" text-anchor="middle">·</text><rect x="180" y="40" width="28" height="26" rx="3" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><text x="194" y="58" fill="var(--ink)" font-size="10.5" text-anchor="middle">t</text><rect x="210" y="40" width="28" height="26" rx="3" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><text x="224" y="58" fill="var(--ink)" font-size="10.5" text-anchor="middle">e</text><rect x="240" y="40" width="28" height="26" rx="3" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><text x="254" y="58" fill="var(--ink)" font-size="10.5" text-anchor="middle">d</text><rect x="270" y="40" width="28" height="26" rx="3" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><text x="284" y="58" fill="var(--ink)" font-size="10.5" text-anchor="middle">d</text><rect x="300" y="40" width="28" height="26" rx="3" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><text x="314" y="58" fill="var(--ink)" font-size="10.5" text-anchor="middle">y</text><rect x="330" y="40" width="28" height="26" rx="3" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><text x="344" y="58" fill="var(--ink)" font-size="10.5" text-anchor="middle">·</text><rect x="360" y="40" width="28" height="26" rx="3" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><text x="374" y="58" fill="var(--ink)" font-size="10.5" text-anchor="middle">b</text><rect x="390" y="40" width="28" height="26" rx="3" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><text x="404" y="58" fill="var(--ink)" font-size="10.5" text-anchor="middle">e</text><text x="112" y="94" fill="var(--muted)" font-size="11" text-anchor="end">4 token</text><rect x="120" y="78" width="58" height="24" rx="4" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="149" y="94" fill="var(--ink)" font-size="10.5" text-anchor="middle">A</text><rect x="180" y="78" width="88" height="24" rx="4" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="224" y="94" fill="var(--ink)" font-size="10.5" text-anchor="middle">ted</text><rect x="270" y="78" width="88" height="24" rx="4" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="314" y="94" fill="var(--ink)" font-size="10.5" text-anchor="middle">dy</text><rect x="360" y="78" width="58" height="24" rx="4" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="389" y="94" fill="var(--ink)" font-size="10.5" text-anchor="middle">be</text><text x="112" y="128" fill="var(--muted)" font-size="11" text-anchor="end">2 token</text><rect x="120" y="112" width="148" height="24" rx="4" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="194" y="128" fill="var(--ink)" font-size="10.5" text-anchor="middle">A ted</text><rect x="270" y="112" width="148" height="24" rx="4" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="344" y="128" fill="var(--ink)" font-size="10.5" text-anchor="middle">dy be</text><text x="20" y="162" fill="var(--muted)" font-size="10.5">细分词：平均 2.9957 / 4 = 0.7489 nats/token</text><text x="20" y="182" fill="var(--muted)" font-size="10.5">粗分词：平均 2.9957 / 2 = 1.4979 nats/token</text><text x="260" y="212" fill="var(--accent)" font-size="11" text-anchor="middle" font-weight="600">除以同样的 10 bytes 与 ln2 → 两者都是 0.4322 bits/byte</text></svg></div>
 <p class="l3-figure-caption">示意图（教学重绘）：同一段文本、两种分词粒度，按字节归一后可比</p>
 
-用 §5 手算的例子走一遍：L_CE = 0.7489，T = 4，文本是 10 字节。
+#### 先数清楚原文有多少字节
+
+第 5 节的 `A teddy bear` 用 UTF-8 编码是 `1 + 1 + 5 + 1 + 4 = 12` 字节，两个空格各占 1 字节。这里按第 5 节的约定把结束标记也计入损失，但 `[BOS]` 和 `[EOS]` 都不属于原文。整句的 BPB 为 `−log₂(0.05) ÷ 12 ≈ 0.3602`。换成中文时要重新数，例如 `熊` 是一个汉字，在 UTF-8 中占 3 字节。
+
+#### 再做一个只改变分词粒度的对照
+
+图中截取前 10 字节 `A teddy be`，圆点表示空格。为隔离分母的影响，另设两种切分的总损失都为 `−ln(0.05)`，按图中原文 token 计分。这里特意沿用相同数字，换分词器通常也会改变整段似然。
 
 ```text
-总损失 = 0.7489 × 4 = 2.9957 nats          ← 第一步，平均值乘回个数
-按字节摊 = 2.9957 / 10 = 0.2996 nats/byte  ← 第二步，换成按字节
-换成 bit = 0.2996 / ln 2 ≈ 0.4322 bits/byte
+总损失 = (−ln 0.05 / 4) × 4 ≈ 2.9957 nats
+按字节摊 = −ln 0.05 / 10 ≈ 0.2996 nats/byte
+换成 bit = −ln 0.05 / (10 × ln 2) ≈ 0.4322 bits/byte
 ```
 
 换一个 tokenizer：同一段 10 字节文本只切成 2 个 token，整段似然不变（总损失仍是 2.9957）。
@@ -341,8 +381,10 @@ padding 等位置通常不参与训练目标，平均分母是有效计分数。
 
 ### 理解检查
 
-<details><summary>模型要预测 teddy 的那个位置，输入里明明有 teddy，为什么说它没偷看？</summary><p>因为那个位置的表示只由 [BOS] 和 A 算出，teddy 这个数字没参与它的任何计算。它拿到的输入里确实坐着 teddy，但掩码在计算表示时就把 teddy 挡在外面了，所以它只能靠前缀去猜。</p></details>
-<details><summary>把整句放进训练输入，是不是每个位置都能看到未来？</summary><p>不是。因果掩码限制每个位置的可见范围，目标通过错开一位构造。并行的是不同位置的计算，不是取消因果条件。</p></details>
+<details><summary>模型最看好 cute，为什么训练时还能算出 teddy 的损失？</summary><p>softmax 给每个候选都分配了概率。取出真实目标 teddy 对应的一项即可，无须先生成它。</p></details>
+<details><summary>如果把平均损失按 token 数还原为总量，为什么还要除以 ln 2？</summary><p>乘回 token 数只取消了平均。自然对数得到的单位是 nat，除以 ln 2 才换成 bit。若一开始就用以 2 为底的对数，则不用再换。</p></details>
+
+<details><summary>把 A teddy bear 换成 A cute dog，第 2 行的预测和损失都会变吗？</summary><p>固定模型参数、关闭随机性，沿用相同的教学分词。第 2 行仍然只看见 [BOS] 和 A，所以整张词表的预测概率不变。核对的目标从 teddy 换成了 cute，损失就从 −ln p(teddy) 换成 −ln p(cute)。本例中 cute 的概率更高，所以损失更小。</p></details>
 <details><summary>为什么模型 A 的 CE/token 更低，不一定更会压缩同一文本？</summary><p>tokenizer 的粒度不同会改变分母。应控制数据与评分口径，再看整段负对数似然或按字节归一化指标。</p></details>
 <details><summary>损失只是一个数，为什么能让不同候选朝不同方向更新？</summary><p>因为反向传播给出的是对每个 logit 的偏导 p−onehot：正确 token 被抬高，其余按各自概率被压低。标量损失与逐项梯度并不矛盾。</p></details>
 <details><summary>Teacher forcing 的代价是什么？</summary><p>训练永远看到正确前缀，推理看到的是模型自己生成的前缀。这个分布差异是 exposure bias 相关讨论的起点，采样式训练只是缓解手段之一。</p></details>
@@ -368,13 +410,24 @@ PDF 第 23–40 页。先看一个场景：公式完全正确、代码没有 bug
 | 数据工程 | 抓取、清洗、去重、格式统一、分词、装箱 | 实现有 bug、边界处理错 |
 | 数据决策 | 选哪些来源、各占多少、看几轮、保留哪些能力 | 分布偏差、覆盖缺口 |
 
-下一词损失对两者都忠实反映，也都不会替你发现问题——上面那个"不会写中文"的例子，可能是清洗时误删了中文（工程问题），也可能是从来没打算收中文（决策问题），从 loss 曲线上看完全一样。
+只看总体 loss 曲线，很难区分“清洗时误删了中文”和“从来没打算收中文”。可以先统计清洗前后各语言保留了多少 token，再在独立的中文样本上检查表现。
+
+#### 为什么样本多的领域影响更大？
+
+接着[上一节的交叉熵](../../content/collections/cme295/l3-pretraining.md)算一次。假设在同一模型上，网页平均损失为 1、代码为 3，单位都是 nats/token。为了看清平均值怎么变，先固定模型，只改变评测样本的构成，每个有效 token 等权。
+
+| 教学评测集 | 网页 token | 代码 token | 总体平均损失 |
+| --- | ---: | ---: | --- |
+| 甲 | 70 | 30 | (70 × 1 + 30 × 3) ÷ 100 = 1.6 |
+| 乙 | 90 | 10 | (90 × 1 + 10 × 3) ÷ 100 = 1.2 |
+
+模型一个参数都没动，总体损失却下降了。因为乙里较容易预测的网页占比更高。训练时同样的加权方式也会影响各领域对平均梯度的贡献。比较训练方案时，保留同一套评测集，再分领域看结果。
 
 "数据决策"那一行的"选哪些来源"，其实包含三个具体问题：**能不能用**（版权与隐私）、**该不该放**（敏感信息）、**会不会污染评测**（训练集里混进了测试题）。这三个问题在 loss 上同样看不出来，只能靠数据流程本身去管。
 
 ### 2. 混合比例怎样影响训练？
 
-**配比决定模型见到各类型数据的次数，进而决定它哪方面能力强。** 代码占 30%，模型就有 30% 的训练时间在学代码模式；把代码提到 60%，模型更会写代码，但网页文本里的常识和语言表达就少练了——预算固定时，多练一样就少练另一样。所以"最佳配比"不是一个通用数字，而是"你想让模型擅长什么"的函数。
+**配比决定各类样本有多少练习机会。** 代码占训练 token 的 30%，表示每处理 100 个 token，平均约有 30 个来自代码。不同长度的样本可能混在一个批次里，不能据此推算代码占用了多少训练时间。固定总预算时，多放代码就要少放别的内容。代码能力是否提升，还要用未见过的任务检验。
 
 假设总训练预算 100 万 token，教学比例设为网页 50%、代码 30%、数学 20%：分别是 50 万、30 万、20 万。这里按 token，不是按文件数。
 
@@ -382,6 +435,8 @@ PDF 第 23–40 页。先看一个场景：公式完全正确、代码没有 bug
 
 <div class="l3-figure-scroll"><svg viewBox="0 0 520 166" role="img" aria-label="配比示意：按文件数是网页七成、代码三成，按 token 数变成五成四与四成六" style="width:100%;max-width:520px"><text x="260" y="18" fill="var(--ink)" font-size="12.5" text-anchor="middle" font-weight="600">同一个配比，换一个分母就变了</text><text x="112" y="63" fill="var(--muted)" font-size="11" text-anchor="end">按文件数</text><rect x="120" y="44" width="360" height="30" rx="4" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><rect x="120" y="44" width="252" height="30" rx="4" fill="var(--soft)" stroke="var(--diagram-line)"/><rect x="372" y="44" width="108" height="30" rx="4" fill="var(--accent)" stroke="var(--accent)"/><text x="246" y="64" fill="var(--ink)" font-size="10.5" text-anchor="middle">网页 70%</text><text x="426" y="64" fill="var(--on-accent)" font-size="10.5" text-anchor="middle">代码 30%</text><text x="112" y="115" fill="var(--muted)" font-size="11" text-anchor="end">按 token 数</text><rect x="120" y="96" width="360" height="30" rx="4" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><rect x="120" y="96" width="193.8461538461538" height="30" rx="4" fill="var(--soft)" stroke="var(--diagram-line)"/><rect x="313.8461538461538" y="96" width="166.1538461538462" height="30" rx="4" fill="var(--accent)" stroke="var(--accent)"/><text x="216.9230769230769" y="116" fill="var(--ink)" font-size="10.5" text-anchor="middle">网页 53.8%</text><text x="396.9230769230769" y="116" fill="var(--on-accent)" font-size="10.5" text-anchor="middle">代码 46.2%</text><text x="260" y="152" fill="var(--muted)" font-size="10.5" text-anchor="middle">代码文档平均长度是网页的 2 倍：文件数的 30% 变成 token 数的 46.2%</text></svg></div>
 <p class="l3-figure-caption">示意图（教学重绘）：同一个 70/30，按文件数与按 token 数得到不同配比</p>
+
+下面的实验只保留网页和代码两类。假设有 7 份网页，每份 100 token，另有 3 份代码，每份 200 token。代码只占文件数的 `3/10`，却贡献了 `600 ÷ (700 + 600) ≈ 46.2%` 的 token。实验里把网页平均长度记为 1，代码长度 2 就表示网页的两倍。
 
 
 交互图解「实验：“代码占 30%”是按什么算的？」见[对应章节源文档](../../content/collections/cme295/l3-data.md)，构建网站后可在该章节操作。
@@ -400,11 +455,13 @@ PDF 第 23–40 页。先看一个场景：公式完全正确、代码没有 bug
 - 验证集必须独立，不能把重复训练材料拿来证明泛化。
 - 处理 token 总数、独立 token 量、epoch 数是不同指标。
 
-举个数值感受：10 亿 token 的语料训练 4 个 epoch，处理量是 40 亿 token，但独立 token 仍是 10 亿。若另一个方案用 40 亿不重复 token，两者处理量相同，模型看到的信息量不同。
+**Epoch 是把一份数据完整遍历一轮。** 10 亿 token 的语料完整遍历 4 轮，处理量是 40 亿 token，原始语料规模仍为 10 亿 token。这里数的是语料里的位置，同一个词可以出现许多次。重复阅读一本习题册能加深练习，却不会凭空多出新题。
+
+还要区分主动重复和意外重复。假设一道题在训练集里，换个标题又出现在测试集里，模型可能靠记忆得分。这叫评测污染。可以先把原文和近似副本归到一组，再按组切分训练集与测试集。
 
 ### 4. Mid-training 是什么？
 
-先看一个场景：模型预训练完了，通用能力有了，但数学不够强、代码看不了长文件。再拿通用语料训一遍？浪费——通用语料里数学和长代码本来就不多。换一批集中了数学和长代码的数据继续训，这就是 mid-training 做的事。
+假设模型能续写短代码，却总在长文件末尾用错开头定义的参数。怎样让它多练习这种任务？课件第 30 页给出的思路是从已有模型出发，调整后续练习的内容。
 
 **定义：** 在大规模预训练之后，用更针对目标能力的数据继续训练的一种阶段划分。课件用它介绍高质量数学、代码和长上下文能力的加强，常仍采用下一 token 目标。
 
@@ -418,9 +475,15 @@ PDF 第 23–40 页。先看一个场景：公式完全正确、代码没有 bug
 
 判断一个阶段属于哪一类，看它改了什么（数据分布、目标函数、还是监督位置），而不是看名字。
 
+#### 同一份玩偶档案，三个阶段怎么用？
+
+<div class="training-stages"><div><strong>预训练 · 读广泛资料</strong>看到“玩偶洗护标签说明……”，从大量文本学习常见词语和表达。</div><div><strong>Mid-training · 练跨段关联</strong>档案开头定义代号，后文用代号记录检查结果，结尾写出对应玩偶。训练时让这些关联同时落在窗口内。</div><div><strong>SFT · 练按要求回答</strong>把档案和问题放进提示，示范“只输出玩偶名称”，按本讲配方只给回答计分。</div></div>
+
+补充一个可检查的教学方案。假设后续还有 100 万 token 的预算，其中 60 万用于长档案，40 万保留通用文本。训练前后都测“新代号配对”和“普通短问答”。前者检查目标能力，后者检查是否遗忘。这里的比例只用于演示怎样安排对照。
+
 ### 5. 长上下文为什么还要训练？
 
-先看问题：模型训练时最长只见过 4K 的序列，推理时给它 100K。位置 50,000 和位置 3 之间的关系，模型从没见过——它会乱。
+模型训练时最长只见过 4K 的序列。即使推理系统允许放进 100K，位置 50,000 和位置 3 相距 49,997 个位置，已超出原来直接练习过的范围。能否稳定关联这两处信息，需要测试。
 
 你可能会想：第二讲讲过 RoPE 可以为任意新位置算出角度，公式不是现成的吗？是，**公式能算出 ≠ 模型会可靠使用**。角度算得出来，但模型在短序列训练时没学过怎么用这么远的信息。
 
@@ -428,11 +491,21 @@ PDF 第 23–40 页。先看一个场景：公式完全正确、代码没有 bug
 
 YaRN 做的事是调整位置频率或尺度规则，并配合训练。具体怎么调、调多少，取决于原模型的训练配置——所以推理时要用和训练一致的位置设置。
 
-**课程式训练为什么有用：** 直接把长度从 4K 跳到 1M，模型要在大量从未见过的相对距离上同时学习，收敛困难；分段放大让每一档都有足够的样本覆盖。
+**为什么分阶段增加长度？** 可以先在较短的距离练习，再逐步引入更远的关联。每一档都能检查开头、中间、末尾的证据是否用得上，再决定是否继续扩展。长度增加本身不会自动补齐训练样本。
 
 #### 计算为何更贵？
 
-分段而不是一步到位，还有成本上的原因。注意力是**每个位置和它前面的每个位置**各算一个分数，所以长度为 n 时分数数量大约是 n²——长度翻 8 倍，分数翻 64 倍。以 4096 为基准：
+先固定一层、一个注意力头、一条序列，采用标准稠密因果注意力。第一个位置能看自己，第二个能看两个位置，依此类推。长度为 4 时，有效的分数矩阵如下。每个圆点代表一对可以互相匹配的查询与键。
+
+```text
+        键 1  2  3  4
+查询 1     ●  ·  ·  ·
+查询 2     ●  ●  ·  ·
+查询 3     ●  ●  ●  ·
+查询 4     ●  ●  ●  ●
+```
+
+`Q` 和 `K` 的形状都是 `n × d`，`QKᵀ` 的形状是 `n × n`。下三角含对角线共有 `1 + 2 + … + n = n(n + 1)/2` 个有效分数。4 个位置有 10 个，4,096 个位置有 8,390,656 个。下表按单条序列的 `n²` 近似比较，K 和 M 采用二进制倍数。
 
 | 上下文长度 | 相对 4K | 注意力分数数量（相对） |
 | --- | --- | --- |
@@ -441,7 +514,9 @@ YaRN 做的事是调整位置频率或尺度规则，并配合训练。具体怎
 | 131,072 | 32× | 1,024× |
 | 1,048,576 | 256× | 65,536× |
 
-这只比较注意力分数数量，不是实际端到端训练费用必然同比增长；内存算法、稀疏模式、并行与其他算子会影响结果。但量级上能看出：长上下文训练贵，所以每一档都要用足够多的样本把成本花值。
+**如果总 token 数固定呢？** 同样处理 32,768 个 token，可以用 8 条独立的 4K 序列，或 1 条 32K 序列。前者共有 `8 × 8,390,656 = 67,125,248` 个有效分数，后者有 `536,887,296` 个，约为前者的 8 倍。上表的 64 倍比较的是单条对单条。短序列方案也失去了跨片段的直接注意力连接。
+
+这些数字只统计有效位置对。实际耗时和显存还受实现、并行、其他算子等因素影响，并不要求把整个分数矩阵同时存进显存。
 
 ### 6. "长"本身不是有效监督
 
@@ -450,7 +525,21 @@ YaRN 做的事是调整位置频率或尺度规则，并配合训练。具体怎
 - 文件 A 开头写"Polar 的洗护标签允许烘干"，末尾问"哪只玩偶能烘干？"——答案必须从开头找。
 - 文件 B 开头写"Polar 的洗护标签允许烘干"，末尾问"今天天气如何？"——答案和开头无关。
 
-两份一样长。文件 A 教模型"跨距离找信息"；文件 B 只教模型"写一段长文本"。**长度本身不是监督，依赖关系才是。**
+两份一样长。只看末尾这道题，文件 A 要用到开头的证据，文件 B 的天气问题没有检验这种能力。文件 B 的其他段落仍可能包含有用的长距离关联。
+
+#### 试一试，窗口里到底缺哪条证据？
+
+下面是教学档案，共 9 段。第 2 段写着“蓝标对应 Polar，绿标对应 Panda”，第 6 段写着“本次只有蓝标通过检查”。第 9 段问“哪只玩偶通过了检查？”其余段落是无关记录。
+
+从末尾向前保留 3、6 或 9 段。先猜只读最后 6 段能不能说出名字。这里用等长段落模拟截断，实际窗口按 token 计。实验按证据是否齐全给出规则判断，不调用模型。
+
+
+交互图解「实验：保留多少段，才有足够证据？」见[对应章节源文档](../../content/collections/cme295/l3-data.md)，构建网站后可在该章节操作。
+
+
+最后 3 段只有问题。最后 6 段知道蓝标通过了，却缺少“蓝标是谁”。全部 9 段都在时，才能连接 `通过检查 → 蓝标 → Polar`。这叫多跳关联，因为需要串起两条信息。
+
+**怎样排除模型只是猜中了 Polar？** 保持问题和第 6 段不变，只交换第 2 段的两个名字。此时答案应变成 Panda。再把证据移到中间，比较正确率。这样才能分开检验“证据有没有放进来”和“模型有没有用上它”。
 
 <div class="l3-figure-scroll"><svg viewBox="0 0 520 196" role="img" aria-label="长距离监督示意：上行末尾问题依赖开头事实，下行问题与开头无关，只有长度没有信号" style="width:100%;max-width:520px"><text x="260" y="18" fill="var(--ink)" font-size="12.5" text-anchor="middle" font-weight="600">长度不是监督：末尾的问题必须真的依赖开头</text><text x="14" y="52" fill="var(--accent)" font-size="10.5" font-weight="600">有效</text><text x="14" y="66" fill="var(--muted)" font-size="9.5">依赖开头</text><rect x="110" y="40" width="116" height="32" rx="4" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="168" y="61" fill="var(--ink)" font-size="9.5" text-anchor="middle">Polar 可烘干</text><rect x="226" y="40" width="180" height="32" rx="4" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><text x="316" y="61" fill="var(--muted)" font-size="9.5" text-anchor="middle">……大量无关段落……</text><rect x="406" y="40" width="94" height="32" rx="4" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="453" y="61" fill="var(--ink)" font-size="9.5" text-anchor="middle">哪只可烘干？</text><path d="M168 72V84H453V78" fill="none" stroke="var(--accent)" stroke-width="1.6"/><path d="M449 86L453 76L457 86" fill="none" stroke="var(--accent)" stroke-width="1.6"/><text x="305" y="102" fill="var(--muted)" font-size="10" text-anchor="middle">答案必须引用第 1 段，删掉它就答不出</text><text x="14" y="142" fill="var(--muted)" font-size="10.5" font-weight="600">无效</text><text x="14" y="156" fill="var(--muted)" font-size="9.5">只是长</text><rect x="110" y="130" width="116" height="32" rx="4" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="168" y="151" fill="var(--ink)" font-size="9.5" text-anchor="middle">Polar 可烘干</text><rect x="226" y="130" width="180" height="32" rx="4" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><text x="316" y="151" fill="var(--muted)" font-size="9.5" text-anchor="middle">……大量无关段落……</text><rect x="406" y="130" width="94" height="32" rx="4" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="453" y="151" fill="var(--ink)" font-size="9.5" text-anchor="middle">今天天气如何？</text><text x="305" y="184" fill="var(--muted)" font-size="10" text-anchor="middle">删掉第 1 段答案不变 → 长度没有换来长距离信号</text></svg></div>
 <p class="l3-figure-caption">示意图（教学重绘）：只有末尾问题依赖开头时，长度才提供了监督信号</p>
@@ -461,15 +550,13 @@ YaRN 做的事是调整位置频率或尺度规则，并配合训练。具体怎
 
 长上下文是"能不能用"的问题；知识截止是另一个问题——模型知道的东西有多新。
 
-**知识截止日期是什么：** 训练数据采集到哪一天。打开任何模型卡片都会看到这个日期，比如"训练数据截至 2026 年 4 月 30 日"。它是一个描述，不是一个承诺。
-
-为什么会有这个日期？因为模型的知识是从训练数据里学的，数据采到哪天，知识就到哪天。训练完之后权重就固定了——**知识被冻在时间里**。你问它截止日期之后发生的事，它没见过，只能瞎猜。
+**知识截止日期**通常概括训练资料的时间覆盖范围。不同来源的更新进度可能不同。训练完成后如果权重保持固定，外部世界发生变化不会自动写进模型。遇到新事实时，可以提供可核查的材料，让模型依据材料回答。
 
 课件用四个原因解释为什么不能"随时更新"：预训练成本、知识时效（有些事实本身会变）、训练完后难以修改、以及重新训练可能带来的文本复现风险。
 
 #### 三个容易误解的地方
 
-**它不保证此前每个事实都知道。** 截止日期只说明资料采到哪天，不说明资料里有什么。资料里没有的，截止日期之前也不会。
+**它不保证此前每个事实都知道。** 某条记录可能未被收录、在清洗时被删掉，或者模型无法稳定复述。
 
 **它不意味着后来信息绝对无法用。** 两条路都能绕过：提示里直接给（"以下是今天的新闻……"），或接检索系统（RAG）让模型查。但这两条路都是**把新资料放进上下文**，权重没变。
 
@@ -484,9 +571,12 @@ YaRN 做的事是调整位置频率或尺度规则，并配合训练。具体怎
 
 最后一行是"知识编辑"（knowledge editing）研究想做的事：像改数据库一样，只改"X 的 CEO 是 Y"这一条，别的不动。目前的方法要么改不干净，要么改了这边坏了那边，还不是可靠工具。
 
-所以实际系统里，"让模型知道新东西"主要靠 RAG，不靠改权重。
+回到课件第 39–40 页。面对“泰迪熊能机洗吗”，基座模型可能顺着话题继续介绍玩偶。即使资料里有洗护知识，按用户要求给出条件明确的答复仍需要练习。这就引出了[下一章的监督微调](../../content/collections/cme295/l3-sft.md)。
 
 ### 理解检查
+
+<details><summary>为什么长度扩大 8 倍，有时说分数数量约增至 64 倍，有时说约 8 倍？</summary><p>固定序列条数时，单条的分数数量近似随长度平方增长。固定总 token 数时，序列条数同时减少到原来的八分之一。</p></details>
+<details><summary>只读到“蓝标通过”时碰巧答对 Polar，能证明模型用到了远处信息吗？</summary><p>不能。交换代号对应的名字，检查模型能否随证据改变回答，再和缺失证据时的结果对照。</p></details>
 
 <details><summary>只把 max_context 参数调大就算长上下文训练了吗？</summary><p>不算。还要考虑位置机制、训练数据中真正的长依赖、算力与内存支持，以及任务评测。</p></details>
 <details><summary>为什么所有资料都来自"高质量网站"仍可能不够？</summary><p>还可能缺领域与语言覆盖、存在重复和评测污染，配比也可能不适合目标任务。来源声誉不替代数据层面的检查。</p></details>
@@ -502,11 +592,19 @@ SFT = Supervised Fine-Tuning（监督微调），PDF 第 41–52 页。
 
 先看一个场景。你有一个预训练模型，问它"用一句话解释什么是梯度"，它续写了一篇带"梯度"这个词的百科段落——这是它训练时学的：接着上文往下写。但你希望它直接给一句话解释。
 
-怎么办？准备几百条"（问题 → 一句话回答）"这样的样本，让模型学。这就是 SFT（监督微调）。
+可以把“问题”和“一句话回答”配成训练样本，让模型练习按要求回答。要准备多少样本，取决于已有能力、任务难度和数据质量。
 
 **定义：** 给模型示范"输入是什么、期望输出是什么"，通过监督训练更新权重，使其更符合目标行为。使用指令与回答数据进行 SFT（监督微调），常称为 instruction tuning。
 
 **为什么需要：** 预训练擅长延续文本分布，但用户通常希望模型直接遵守请求、回答问题。
+
+#### 一条好示范应该交代什么？
+
+沿用[上一章的玩偶档案](../../content/collections/cme295/l3-data.md)。如果只问“小熊几岁了”，模型没有足够信息。把依据和输出要求写进提示，才容易分清模型学到了什么。下面是教学构造。
+
+<div class="training-stages"><div><strong>给依据</strong>档案记录：小熊在 2020 年 6 月 1 日出生。</div><div><strong>提要求</strong>到 2025 年 6 月 1 日，它满几岁？只写数字和单位。</div><div><strong>给示范</strong>5 岁</div></div>
+
+把出生年份换成 2021，预期回答就该变成“4 岁”。把要求改成“解释怎么算”，示范里就该包含计算依据。用这些变化检查模型是否会读条件，比只重复一种问法更有信息量。
 
 ### 2. 与预训练的共同点和不同点
 
@@ -543,7 +641,22 @@ SFT：   L_SFT（SFT 损失） = −(1/T_answer) Σₜ ln Pθ(yₜ | x, y_<t)
 
 把这个例子从头走一遍，下一节讲梯度时还会回到它。
 
-为了每个 token 都能在图里单独显示，这里故意把提示切成三个中文短语、回答切成三个 token。真实 tokenizer 的切法会不同，但算法一样。
+为了单独看清计分过程，图里把完整提示缩写成 `解释 / 熊 / 的年龄`，省略档案和角色标记，回答切成 `5 / 岁 / [EOS]`。这个短提示本身无法推出年龄。以下切分和概率只用于教学。
+
+#### 第一个回答 token 到底由谁预测？
+
+回想[预训练里的错位一位](../../content/collections/cme295/l3-pretraining.md)。先把 `[BOS]` 放进输入，再把原文向前错开一位作为目标。每一列竖着读，上面是模型刚读到的内容，下面是它要预测的下一个 token。
+
+```text
+预测行       1       2       3        4        5     6
+输入       [BOS]    解释     熊      的年龄      5     岁
+目标        解释     熊     的年龄      5        岁   [EOS]
+计分         0       0       0        1        1     1
+```
+
+第 3 行读到“熊”，要预测提示里的“的年龄”，跳过计分。**第 4 行读到最后一个提示 token“的年龄”，要预测回答里的“5”，从这里开始计分。** 等模型真正读到“5”，已经是第 5 行，该预测“岁”了。这里按预测行编号，掩码跟着目标走。
+
+若教学词表大小为 V，省略批次维度，六行 logits 的形状是 `6 × V`。取出每行目标的概率，得到 6 个数。掩码同样有 6 项，决定平均时保留哪些项。
 
 上图那条序列，假设模型对六个位置的真实 token 分别给出概率：
 
@@ -562,12 +675,30 @@ SFT：   L_SFT（SFT 损失） = −(1/T_answer) Σₜ ln Pθ(yₜ | x, y_<t)
 交互图解「实验：同样的前向概率，哪些位置参与损失？」见[对应章节源文档](../../content/collections/cme295/l3-sft.md)，构建网站后可在该章节操作。
 
 
-只看后三行（回答）：`(0.6931 + 0.2231 + 0.1054) / 3 ≈ 0.3406`。
+只看后三行（回答），用原始概率计算，最后再舍入。`−ln(0.50 × 0.80 × 0.90) ÷ 3 ≈ 0.3406`。
 六行全算：`(2.3026 + 1.6094 + 1.3863 + 0.6931 + 0.2231 + 0.1054) / 6 ≈ 1.0533`。
 
-注意提示三行的损失明显更大——因为"解释／熊／的年龄"是用户随手写的，模型猜不准很正常。这正是 response-only loss 的理由：**用户怎么措辞不是模型要学的东西**，把它算进损失只会让模型去模仿用户的写法。
+例子里提示的损失较大是人为设定的，换一组概率也可能更小。选择只给回答计分，是为了把直接监督集中在助手该写的内容上。
 
 两个损失的计分集合与分母不同，不能比较谁更小就说哪个模型更强。
+
+#### 动手找错，为什么损失更小反而要警惕？
+
+固定上面的六个概率，把计分起点向前或向后挪一行。先找出哪一档漏掉了年龄数字，再看平均损失。实验里高亮的是参与计分的目标。
+
+
+交互图解「实验：计分起点错一行会怎样？」见[对应章节源文档](../../content/collections/cme295/l3-sft.md)，构建网站后可在该章节操作。
+
+
+| 从哪一行开始 | 实际监督的内容 | 平均损失 |
+| --- | --- | ---: |
+| 第 3 行，过早 | 多算了提示末尾的“的年龄” | 0.6020 |
+| 第 4 行，对齐 | 数字、单位和结束标记 | 0.3406 |
+| 第 5 行，过晚 | 只剩单位和结束标记 | 0.1643 |
+
+最后一档看起来损失最低，却跳过了最想让模型答对的数字。排查自己的训练数据时，可以打印第一项和最后一项参与计分的目标，核对它们是不是预期的回答开头和结尾。
+
+**分母也可能写错。** 记每行的开关为 `mᵢ`，单项损失为 `ℓᵢ`。按有效 token 平均时，`L = Σ(mᵢ × ℓᵢ) / Σmᵢ`。本例回答的损失总和约为 1.0217，若把提示项乘零后仍除以 6，会得到 0.1703，连梯度也缩小了一半。若截断后整条样本只剩提示，分母为 0，需要重新切分或跳过该样本。
 
 ### 4. 提示不计损失，梯度去哪里？
 
@@ -590,14 +721,26 @@ SFT：   L_SFT（SFT 损失） = −(1/T_answer) Σₜ ln Pθ(yₜ | x, y_<t)
 用位置 4 把路径走一遍。它的损失是 −ln 0.5 = 0.693。反向传播问的是："每个参数动一点点，这个 0.693 会怎么变？"
 
 ```text
-位置 4 的 logits 旁边的参数   → 直接影响 p("5")，有梯度
-位置 4 的隐藏表示             → logits 由它算出，往上一层，有梯度
-注意力权重                    → 改它就改了"读到的内容"，有梯度
-位置 1、2、3 的表示           → 被读的东西，改它们也改了"读到的内容"，有梯度
-算位置 1、2、3 表示的参数     → 就是上面说的共享权重
+预测目标“5”的损失
+  ↓ 经输出层回传
+第 4 行“的年龄”的隐藏表示
+  ↓ 经残差连接和注意力回传
+前面层中参与计算的提示表示（第 2、3、4 行）
+  ↓
+产生这些表示的可训练参数
 ```
 
-所以"提示不计分"不等于"提示的参数不更新"。不计分只是说位置 1、2、3 自己的 −ln p 不进损失；但它们算出来的表示被位置 4 用了，位置 4 的损失会沿着"用了"这条线传回去。
+第 1、2、3 行的**预测目标**被排除。提示本身却是第 2、3、4 行的**输入**。把这两组行号分清，就能看懂为什么梯度可以回到提示。
+
+#### 补充手算，一个读提示的参数也能变
+
+把模型缩成一个二选一分类器。假设从提示中读出的特征 `h = 1`，可训练权重为 w，预测“5”的概率是 `p = σ(w × h)`。为单独看清这条路径，假设另外两项损失与 w 无关。
+
+1. 初始 `w = 0`，所以 `p = 0.5`。预测“5”的单项损失对 w 的导数为 `(p − 1) × h = −0.5`。
+2. 三个回答目标取平均，得到 `∂L/∂w = −0.5 ÷ 3 ≈ −0.1667`。
+3. 取教学学习率 1，梯度下降让 w 从 0 变成约 0.1667，`p` 从 0.5 升到约 0.5416。
+
+这里没有给预测提示文字的任务加分，模型仍学会了怎样利用提示特征。真实网络里的共享权重往往同时影响多个位置。
 
 #### 两种 mask 要分清
 
@@ -620,14 +763,14 @@ SFT：   L_SFT（SFT 损失） = −(1/T_answer) Σₜ ln Pθ(yₜ | x, y_<t)
 response-only loss 有一个直接后果：前向要处理全部 token，但只有回答位置产生损失项。
 
 
-交互图解「实验：提示越长，算力花在哪？」见[对应章节源文档](../../content/collections/cme295/l3-sft.md)，构建网站后可在该章节操作。
+交互图解「实验：提示变长，计分占比怎么变？」见[对应章节源文档](../../content/collections/cme295/l3-sft.md)，构建网站后可在该章节操作。
 
 
 这不是说长提示不能训。它意味着：
 
-- 长文档问答式 SFT（监督微调） 样本的算力效率低，**同样的预算能提供的监督信号更少**。
-- 这类任务往往更适合 RAG（把长文档放进推理时的上下文），而把 SFT（监督微调） 用在"回答风格与格式"上。
-- 若确实要训，常见做法是截断提示、提高回答占比，或用打包让一个 batch 里少些 padding。
+- 计分占比描述有效目标的数量，不能直接换算成算力占比或样本价值。一条很短的答案也可能需要读完整份档案。
+- 如果希望模型练习跨段查证，要保留关键证据。盲目截断开头，可能把出生日期删掉，只留下要求模型猜年龄的问题。
+- 若问题是资料经常更新，可以用 RAG 提供新记录，同时用 SFT 教模型按记录作答。打包可减少 padding，但不会自动增加每条样本里的回答长度。
 
 ### 6. 什么是高质量 SFT（监督微调）数据？
 
@@ -640,7 +783,7 @@ response-only loss 有一个直接后果：前向要处理全部 token，但只�
 
 **风格像不像**
 
-- 风格一致。一半简短一半冗长，模型学到的是"随机"。
+- 风格要与指令对应。“只写年龄”和“解释怎么算”可以有不同长度的示范。相同指令下互相冲突的示范才值得排查。
 - 长度匹配任务。只示范超长解释，需要简短回答的任务会变差。
 
 **数据干不干净**
@@ -671,7 +814,7 @@ SFT：     改权重。输入不变，模型的倾向变了。
 | 提示写了也没用，每次都答不到点上 | SFT | 行为模式要练进权重 |
 | 模型缺某个领域的整体能力 | mid-training 或继续预训练 | 几条样本不够，要一批数据 |
 
-一个判断顺序：先试提示（最便宜），再试 RAG（信息问题），最后才考虑 SFT（最贵、最难撤回）。
+可以先用提示验证需求，再根据失败原因选择检索或微调。若决定训练，下一章的 [LoRA](../../content/collections/cme295/l3-lora.md) 会讨论哪些参数需要更新。
 
 <div class="l3-figure-scroll"><svg viewBox="0 0 520 156" role="img" aria-label="对比示意：提示工程与 RAG 改变上下文而权重不变，SFT（监督微调） 改变权重" style="width:100%;max-width:520px"><text x="260" y="18" fill="var(--ink)" font-size="12.5" text-anchor="middle" font-weight="600">三种改法：改上下文，还是改权重？</text><rect x="20" y="38" width="146" height="78" rx="6" fill="var(--card)" stroke="var(--diagram-line)"/><text x="93" y="60" fill="var(--ink)" font-size="10.5" text-anchor="middle" font-weight="600">提示工程</text><text x="93" y="80" fill="var(--muted)" font-size="9.5" text-anchor="middle">系统提示、few-shot</text><text x="93" y="98" fill="var(--muted)" font-size="9.5" text-anchor="middle" font-weight="600">权重不变</text><rect x="186" y="38" width="146" height="78" rx="6" fill="var(--card)" stroke="var(--diagram-line)"/><text x="259" y="60" fill="var(--ink)" font-size="10.5" text-anchor="middle" font-weight="600">RAG</text><text x="259" y="80" fill="var(--muted)" font-size="9.5" text-anchor="middle">检索资料进上下文</text><text x="259" y="98" fill="var(--muted)" font-size="9.5" text-anchor="middle" font-weight="600">权重不变</text><rect x="352" y="38" width="146" height="78" rx="6" fill="var(--soft)" stroke="var(--accent)"/><text x="425" y="60" fill="var(--accent)" font-size="10.5" text-anchor="middle" font-weight="600">SFT（监督微调）</text><text x="425" y="80" fill="var(--muted)" font-size="9.5" text-anchor="middle">示范回答训练</text><text x="425" y="98" fill="var(--accent)" font-size="9.5" text-anchor="middle" font-weight="600">权重改变</text><text x="260" y="142" fill="var(--muted)" font-size="10" text-anchor="middle">改上下文立即生效、可撤销；改权重持久，需要训练与版本管理</text></svg></div>
 <p class="l3-figure-caption">示意图（教学重绘）：前两者只改上下文，SFT（监督微调）改权重</p>
@@ -679,6 +822,9 @@ SFT：     改权重。输入不变，模型的倾向变了。
 Mid-training 和 SFT 的边界不固定——都是"用数据改权重"，差别主要在数据规模和目标（领域知识 vs 回答行为），名称依训练方案而异。
 
 ### 理解检查
+
+<details><summary>输入行已经读到“5”，它还在学习预测“5”吗？</summary><p>这一行的目标是“岁”。预测“5”的那一行刚读完“的年龄”。</p></details>
+<details><summary>计分起点晚了一行，为什么数字 5 还出现在输入里？</summary><p>原文照常作为输入。模型仍会练习看到 5 后写“岁”，只是失去了直接预测 5 的那一项损失。</p></details>
 
 <details><summary>提示 token 不计损失，是否意味着它的 embedding 永远不更新？</summary><p>不意味着。回答位置可通过注意力依赖提示表示，梯度可能沿这条路径回传。只要该参数可训练，就可能更新。</p></details>
 <details><summary>为什么把全文 CE 和回答 CE 的大小拿来排名不合理？</summary><p>它们在不同目标项和不同分母上取平均；提示本身可能更难或更易。要比较模型，必须固定评分集合与数据。</p></details>
@@ -690,11 +836,17 @@ Mid-training 和 SFT 的边界不固定——都是"用数据改权重"，差别
 
 ### 1. 为什么不必每次更新全部参数？
 
-PDF 第 53–56 页。先看一个场景：你有一个 7B 模型，想在法律问答上微调。
+PDF 第 53–56 页。接着[上一章的 SFT](../../content/collections/cme295/l3-sft.md)想。我们已经有了玩偶档案和“5 岁”这样的示范，也知道只给回答计分。现在反向传播算出了梯度，接下来要让优化器改哪些参数？
 
-全参数微调意味着每个参数都要存梯度、存优化器状态，显存是参数本身的好几倍。但换个角度想：**基座已经会语言，微调只是在"调方向"，不是重写。** 既然只是调方向，改动量 ΔW 就不需要任意大——可以用一个"低秩"的矩阵近似它。这是 LoRA（Low-Rank Adaptation，低秩适配）的出发点。
+全参数微调允许更新整个模型，通常还要为大量参数保存梯度和优化器状态。LoRA（Low-Rank Adaptation，低秩适配）提出一个可验证的假设，针对某个任务，或许只需要少数几个独立的调整方向，就能得到足够好的结果。它属于参数高效微调（PEFT）方法。
 
-**要纠正一个简化：** 不是把已经训练好的 W₀ 压缩成两个小矩阵后丢掉它。常见做法是**保留并冻结 W₀**，额外训练新增的 A、B，把 A、B 的乘积作为改动量加回去。
+**保留并冻结原权重 W₀，另加两个可训练矩阵 A、B。** SFT 决定用哪些示范、怎样算损失，LoRA 决定用哪些参数去降低这个损失。两者可以一起用。
+
+#### “低秩”到底限制了什么？
+
+想象四盏灯各有一个亮度旋钮。现在只给你一个总旋钮，转动一次，四盏灯的亮度分别改变 `+2、+4、+6、−1`。转动两倍，变化就变成 `+4、+8、+12、−2`。你能让变化很大，却不能只改第三盏灯而保持其他三盏不动。
+
+这就是秩 1 的直觉。**秩衡量能独立变化的方向数。** 模型能学到每盏灯跟着旋钮怎样变化；学好并固定这套比例后，不同输入决定旋钮转多少。低秩限制的是方向的自由度，跟数值大小是两回事。
 
 ### 2. 矩阵约定：为什么 A 和 B 是这两个形状
 
@@ -711,11 +863,13 @@ B ∈ R^(d_out × r)           新加，把 r 维展开回 d_out 维
 
 r 是**秩的上限**，通常远小于 d_in、d_out。r 越小，A 和 B 越瘦，改动量被限制得越死。α/r 是常见的缩放约定，不是唯一变体；本页手算取 s = 1。
 
-<div class="flow"><span class="chip">x</span><span class="arrow">→ 冻结的 W₀ →</span><span class="chip">基础输出</span><span class="arrow">＋</span><span class="chip">x → A 压到 r 维 → B 展开回 d_out 维 → 增量输出</span></div>
+<figure class="rlhf-map"><figcaption>图 1 · 同一个列向量 x 走两条路，最后逐项相加（教学维度）</figcaption><div><span>输入 x<br>4 × 1</span><b>→</b><span>冻结 W₀<br>4 × 4</span><b>→</b><strong>基础输出 W₀x<br>4 × 1</strong></div><div><span>同一个 x<br>4 × 1</span><b>→</b><span>A 得到 1 个数<br>B 展开为 4 维</span><b>→</b><strong>增量 sB(Ax)<br>4 × 1</strong></div></figure>
+
+**先乘 A，为什么写成 BA？** 矩阵作用在右边的列向量上，从 `B(Ax)` 最里面开始读。只要乘法顺序不变，就有 `B(Ax) = (BA)x`。训练时可以先算小向量 Ax，省去显式构造整张增量矩阵。这里采用列向量约定，换成按行存放样本时要相应转置。
 
 ### 3. 参数量到底少了多少？
 
-单个 4096×4096 矩阵，r = 8：
+只算一个线性层，忽略偏置。原权重有 `d_out × d_in` 个数。A 有 `r × d_in` 个数，B 有 `d_out × r` 个数，所以新增可训练参数共 `r × (d_in + d_out)` 个。代入单个 4096×4096 矩阵，r = 8：
 
 ```text
 全参数矩阵：4096² = 16,777,216
@@ -723,15 +877,25 @@ LoRA：     8×4096 + 4096×8 = 65,536
 比率：     65,536 / 16,777,216 ≈ 0.39%，约 1/256
 ```
 
-但要说清**省的是什么、不省的是什么**：
+#### 试一试，r 翻倍会怎样？
+
+固定这个方阵，切换 r。观察 A、B 的形状和可训练参数总数。百分比的分母固定为原矩阵的参数量。
+
+
+交互图解「实验：一个投影层需要训练多少参数？」见[对应章节源文档](../../content/collections/cme295/l3-lora.md)，构建网站后可在该章节操作。
+
+
+从 8 调到 16，新增参数翻倍到 131,072。调到 64 时一共有 524,288 个，为原矩阵的 3.125%。这些都是**一个投影层**的数字。若两个同形状的投影各用 r = 8，各自训练独立适配器，也要 131,072 个参数。预算相同，能调整的层和方向却不同。
+
+再看**省的是什么、不省的是什么**。
 
 | | 全参微调 | LoRA | 省了吗 |
 | --- | --- | --- | --- |
 | 可训练参数 | 全部 | 只有 A、B | 省（约 1/256） |
 | 梯度 | 每个参数一份 | 只有 A、B | 省 |
-| 优化器状态 | 每个参数一到两份 | 只有 A、B | 省 |
+| 优化器状态（以 Adam 为例） | 为所有可训练权重保存一阶和二阶矩 | 仅为 A、B 保存 | 省 |
 | W₀ 的存储 | 要 | 要 | **不省** |
-| 前向反向的激活值 | 要 | 要（还要多算 A、B 那条路） | **不省** |
+| 前向反向的激活值 | 需要 | 仍需保留反向传播所需的中间量 | 取决于实现 |
 
 所以"参数降到 1/256"**不等于显存降到 1/256**。省的主要是"训练状态"那部分，模型本身还是那么大。
 
@@ -757,7 +921,26 @@ x = [2, 1, 0, 1]ᵀ
 合起来：y = [2.2, 1.4, 0.6, 0.9]ᵀ
 ```
 
-看 A·x 那一步：它把 4 维输入压成了**一个数**。所以不管输入是什么，增量永远只沿 B 这一个方向——这就是"秩 1"的含义。r 越大，能压出的方向越多，改动量越自由。
+#### 试一试，只改变输入，增量会怎样？
+
+把上面的 A、B 固定住。A 只计算 `x₁ − x₂`，这个差就是总旋钮的读数。先猜前两项相等时会发生什么，再切换三组教学输入。
+
+
+交互图解「实验：同一组 A、B，换输入会怎样？」见[对应章节源文档](../../content/collections/cme295/l3-lora.md)，构建网站后可在该章节操作。
+
+
+`Ax = 1` 时加一个 B，`Ax = 0` 时增量消失，`Ax = −1` 时减一个 B。**三次使用的 ΔW 完全一样，变化的是 ΔW 对当前输入产生的作用。** 即使增量为零，也不能据此断定适配器没有学到东西。
+
+#### 把增量矩阵摊开来看
+
+```text
+       [ 0.2  −0.2   0   0 ]
+BA  =  [ 0.4  −0.4   0   0 ]
+       [ 0.6  −0.6   0   0 ]
+       [−0.1   0.1   0   0 ]
+```
+
+第一列是 B，第二列是它的相反数，其余两列全零。只有一列独立，所以这个 `4 × 4` 矩阵的秩是 1。若 r = 2，就可以把增量写成 B 的两列分别乘以两个系数再相加。两列若在同一条直线上，实际秩仍可能只有 1。
 
 ### 5. 初始化、合并、切换任务
 
@@ -767,9 +950,19 @@ x = [2, 1, 0, 1]ᵀ
 
 如果 A 和 B **都**初始化为零，乘积的梯度一开始也会是零——两边都不知道该往哪动，训练卡住。
 
+#### 补充手算，B 等于零时，谁先学？
+
+用第 4 节的 x 和 A，从 `B = 0` 重新开始。为了只看清一次更新，暂用平方误差 `L = ½Σ(yᵢ − tᵢ)²`，目标向量 `t = [2.2, 1.4, 0.6, 0.9]ᵀ`。这是一道单层回归教学题，语言模型的 SFT 仍可以用交叉熵。
+
+1. **前向。** `Ax = 1`，但 B 全零，所以 `y = W₀x = [2, 1, 0, 1]ᵀ`。输出误差 `g = y − t = [−0.2, −0.4, −0.6, 0.1]ᵀ`，损失是 0.285。
+2. **反向。** B 每个元素乘的都是 1，改动它会立刻影响输出。A 算出的数还要乘上全零的 B，此刻改变 A 对输出没有影响。因此第一步 B 有梯度，A 的任务梯度为零。
+3. **更新。** 取学习率 0.5，用普通梯度下降得到 `新 B = 0 − 0.5g = [0.1, 0.2, 0.3, −0.05]ᵀ`。新输出为 `[2.1, 1.2, 0.3, 0.95]ᵀ`，损失降为 0.07125。W₀ 从头到尾没动。
+
+<details><summary>展开看矩阵梯度，为什么下一步 A 也能学？</summary><p>本例 s = 1。对 B 的梯度是 g(Ax)ᵀ，形状为 (4 × 1)(1 × 1) = 4 × 1。对 A 的梯度是 (Bᵀg)xᵀ，形状为 (1 × 1)(1 × 4) = 1 × 4。第一次 B 全零，Bᵀg 为零。更新 B 后重新前向，用新的误差计算，Bᵀg = −0.1425，梯度就能传到 A。</p></details>
+
 #### 合并：训完可以并回 W₀
 
-训练结束后，把 s·B·A 算出来直接加到 W₀ 上，得到一个新矩阵。推理时不多算任何一步，和普通模型完全一样。
+训练结束后可以预先计算 `W_merge = W₀ + sBA`。由分配律，`W_merge x = W₀x + sB(Ax)`。合并后只需一次线性变换，浮点舍入可能带来微小差异。
 
 但不是所有场景都能合并——量化、动态路由、多适配器同时服务，这些配置下通常保持 W₀ 和 A、B 分开。
 
@@ -781,37 +974,45 @@ x = [2, 1, 0, 1]ᵀ
 
 ### 6. LoRA 应该放在哪些层？
 
-LoRA 原论文只在注意力的 Q、V 投影上做实验；后来的实践把 FFN 等线性层也加上。两个判断：
+课件第 55 页标出了注意力模块，第 56 页又特别强调前馈网络（FFN）。回想 Transformer 的一层，注意力负责从不同位置汇集信息，FFN 在每个位置变换特征。两处都有可以添加 LoRA 的线性层。
 
-- **放多少层**：预算紧就只放 Q/V，预算够就多放几层。放得越多，可训练参数越多，越接近全参微调。
-- **r 选多大**：任务简单 r 小（8、16），任务复杂 r 大（64、128）。从小开始试，验证集说话。
+- **选位置。** 可以比较只在注意力的 Q、V 投影添加适配器，以及把 FFN 投影也纳入的方案。矩阵大小可能不同，逐层算参数再求和。
+- **选 r。** 先固定数据、目标层和评测任务，再改变 r。记录任务质量、峰值显存和训练时间。若同时改了层数和秩，就很难判断哪一项起了作用。
 
 不能把"只改 Q/V 永远最好"或"LoRA 与全参效果必然相同"当成结论。参数更少意味着约束更强，约束够不够要在任务验证集上评估。
 
 ### 理解检查
 
+<details><summary>为什么 LoRA 用 8 个参数就能给一个 16 项的矩阵加上改动？</summary><p>这 16 项受同一对 A、B 约束，不能独立指定。第 4 节中第二列必须是第一列的相反数，因为给定的 A 是 [1, −1, 0, 0]。</p></details>
+<details><summary>换了一个输入，增量恰好为零，能说明 B 全是零吗？</summary><p>不能。即使 B 非零，只要这个输入满足 Ax = 0，B(Ax) 就会为零。</p></details>
+
 <details><summary>LoRA 是否不需要反向传播？</summary><p>仍需反向传播计算适配器梯度。冻结基础权重只是让它不被更新，不代表模型前向和必要的梯度计算消失。</p></details>
 <details><summary>LoRA 是训练阶段还是另一种目标函数？</summary><p>它主要是参数化与更新方式。可以结合 SFT（监督微调）等目标，不能与"监督微调"当作互斥选项。</p></details>
-<details><summary>r 越大，LoRA 越接近什么？</summary><p>越接近全参微调。r 等于 d_in 时，B·A 可以表示任意 d_out×d_in 矩阵，约束消失。r 小才是省参数的原因，也是约束的来源。</p></details>
-<details><summary>参数降到 1/256，显存也降到 1/256 吗？</summary><p>不会。W₀ 的存储、前向反向的激活值都没省；省的是可训练参数、梯度和优化器状态那部分。</p></details>
+<details><summary>r 足够大，就和全参数微调一样吗？</summary><p>当 r 达到输入与输出维度中较小的那个值，BA 能表示该层的任意增量。但训练 A、B 和直接训练 W 的优化过程仍有区别，其他冻结的层也不会因此更新。</p></details>
+<details><summary>参数降到 1/256，显存也降到 1/256 吗？</summary><p>不会。仍需存储 W₀ 和必要的激活值。主要节省的是梯度和优化器状态。</p></details>
 
 
 ## 偏好数据：怎样表达“回答 A 比 B 好”？
 
 ### 1. 为什么示范好答案还不够？
 
-PDF 第 57–69 页。SFT（监督微调） 教模型模仿示范——给一个答案，让模型学会写出**这一个**。但很多目标是 SFT 表达不了的：你没法用“示范一个正确答案”告诉模型“语气要友善”“别太长”“这个回答比那个好”。这些是**回答之间的取舍**，需要的数据形态也不一样：偏好数据表达的是“在同一提示下，两个候选哪个更符合目标”。
+PDF 第 57–69 页。回想 [SFT（监督微调）](../../content/collections/cme295/l3-sft.md)。如果示范都很简洁、友善，模型可以从中学习这种写法。但只给一条示范，我们没有明确告诉模型，面对另一条也说得通的回答，人会选哪一条。
 
 比如问：“给我推荐一种和泰迪熊一起做的活动。”
 
-- 回答 A：“可以一起读一本故事书，或者带它拍张主题照片。”
+- 回答 A：“给小熊读一本故事书，每翻一页就替它猜猜接下来会发生什么。”
 - 回答 B：“别再花时间陪它。”
+- 回答 C：“给小熊读故事。”
 
-若目标是友善、有帮助且符合用户要求的回答，标注者可能更偏好 A。这不等于“所有偏好都是事实真伪”，偏好也涉及任务、语气和约束。
+**先自己选一次。** A 和 B 之间容易选，B 没有给出活动。把 B 换成 C，事情就有意思了。A 给了具体玩法，C 一眼就能读完。两条都符合要求，怎样取舍取决于评价标准。
+
+<figure class="rlhf-map"><figcaption>图 1 · 同一个问题，两种教学信号</figcaption><div><span>SFT<br>给出示范 A</span><b>→</b><span>逐个预测 A 的词</span><b>→</b><strong>学习怎么写 A</strong></div><div><span>偏好对<br>同时保留 A、C</span><b>→</b><span>按“玩法具体”比较</span><b>→</b><strong>记录 A 优于 C</strong></div></figure>
+
+比较已有回答往往比从头写范文容易，这也是课件第 60–63 页介绍偏好采集的动机。注意，单独一个“A 胜”并没有写出获胜原因。我们知道这次为了具体而选 A，模型却可能从大量类似样本中学到“越长越好”。
 
 ### 2. 三种标注形式
 
-拿到一条提示和它的几个回答，"哪个更好"怎么记下来？三种常见记法，用同一组回答（A、B、C）看：
+课件第 64–67 页介绍三种记法。沿用这三条教学回答，假设标注指南（rubric）要求先检查有没有推荐活动，再优先考虑玩法是否具体。试试把一次判断记成三种形式。
 
 ```text
 Pointwise：给每个回答单独打分       A = 4/5，B = 1/5，C = 3/5
@@ -824,10 +1025,14 @@ Listwise： 给多个回答排序           A > C > B
 | 形式 | 好处 | 难点 |
 | --- | --- | --- |
 | Pointwise | 灵活，一条数据只用看一个回答 | 不同人打分尺度不同：你的 4 分是我的 3 分 |
-| Pairwise | 只需相对判断，标注者之间更一致 | 要处理平局、分歧；一条数据要看两个回答 |
+| Pairwise | 不用先统一“几分算好” | 要同时读两条，还要处理平局和分歧 |
 | Listwise | 一次得到完整顺序 | 候选多时排序成本高，一致性也难保证 |
 
-实践中**成对比较最常用**，原因是它把"绝对打分"换成了"相对判断"：问"这个回答值几分"不同人答案不一样，问"这两个哪个好"大家更容易达成一致。成对比较比从零写一个完美答案容易，但并非没有标注成本——不能把采集偏好理解成"不再需要高质量数据"。
+#### 一份排序能拆出多少对？
+
+把 `A > C > B` 拆开。A 可以和 C、B 各比一次，C 还可以和 B 比一次，共 `2 + 1 = 3` 对。一般地，n 条候选两两配对有 `n × (n − 1) ÷ 2` 种组合。除以 2 是因为 A 和 C 交换显示位置，仍是同一对。
+
+这里有两个容易忽略的区别。第一，从排序拆出的三对共用一次判断，不能当作三位独立标注者的意见。第二，`A > C` 只说明顺序，无法还原 A 得 4 分、C 得 3 分，也看不出两者相差多少。
 
 ### 3. 一条标准偏好对长什么样？
 
@@ -835,12 +1040,28 @@ Listwise： 给多个回答排序           A > C > B
 
 ```text
 x：   提示                          "给我推荐一种和泰迪熊一起做的活动"
-y_w： 被偏好的回答（winner）       "可以一起读一本故事书，或者带它拍张主题照片"
+y_w： 被偏好的回答（chosen）       "给小熊读一本故事书，每翻一页就替它猜猜接下来会发生什么。"
 y_l： 较不偏好的回答（loser）      "别再花时间陪它"
 标签：在 x 下，y_w ≻ y_l           （≻ 读作"优于"）
 ```
 
-一个要求：**两个回答必须对应同一个提示。** 拿"数学题的答案"和"闲聊的答案"直接比谁好，比的是题目难度，不是回答质量。固定提示，差异才只来自回答本身。
+`y_w` 和 `y_l` 分别表示 winner 和 loser，数据文件中也常写成 `chosen` 和 `rejected`。A、B、C 只是候选编号。若比较 C 和 B，C 会进 chosen；若按具体程度比较 A 和 C，C 又会进 rejected。**输过一次的回答，放到另一对里仍然可能赢。**
+
+同一对必须共享提示和相关上下文。如果一边收到“只用一句短语”，另一边收到“详细描述玩法”，就无法判断差异来自回答质量还是任务要求。交换左右位置时，标签也要跟着回答走。
+
+#### 动手标注，五个人意见不一致怎么办？
+
+固定原来的问题，只比较 A 和 C。下面三组是模拟投票，方便大家练习读数据。每人可以选 A、选 C 或判平。先猜结果，再切换评价标准，看看哪条会被放进 chosen。
+
+
+交互图解「实验：五张选票能组成一条偏好对吗？」见[对应章节源文档](../../content/collections/cme295/l3-preferences.md)，构建网站后可在该章节操作。
+
+
+本实验约定，超过全部五票的一半才能胜出，平局票也算进总人数。优先具体时，A 得 `4 ÷ 5 = 80%` 的票。优先简洁时，C 得四票。第三组两人选 A、两人选 C、一人判平，先保留原票，复核标准，不强行造出赢家。
+
+**个人判平和群体分歧要分开。** 一人判平说明他认为两条相当；两人各选一边则说明他们意见相反。两种情况都可能没有赢家，但需要复核的原因不同。课件第 69 页也提到可以记录偏好强弱，例如“略好”和“明显更好”。普通的二选一标签会丢掉这些细节。
+
+这里的 80% 是这五名模拟标注者中选 A 的比例。它既不能直接当作语言模型生成 A 的概率，也不能当作下一章评分器已经学到的预测值。
 
 ### 4. 候选与标签从哪里来？
 
@@ -848,19 +1069,23 @@ y_l： 较不偏好的回答（loser）      "别再花时间陪它"
 
 <div class="flow"><span class="chip">目标分布中的提示</span><span class="arrow">→ 模型采样／改写 →</span><span class="chip">同提示多个候选</span><span class="arrow">→ 人工或评判器比较 →</span><span class="chip">偏好对</span></div>
 
-**候选**从哪来：同一个提示让模型采样多次（温度高一点，答案会更不一样）、换别的模型生成、或者人工改写。关键是让候选之间**真的有差异**——两个几乎一样的回答没法比。
+**先选问题。** “目标分布”就是实际希望模型处理的各类问题及其出现频率。若用户常常需要简短建议，训练集却全是长篇策划，标注再认真，也很难覆盖用户真正的取舍。
+
+**再选候选。** 可以让模型对同一提示多次采样、换模型生成，或由人改写。A 和 B 能检查是否回应了请求，A 和 C 更适合检查细微的风格取舍。完全相同的两份文本没有可供比较的内容差异。
 
 **标签**从哪来：人类标注、任务规则（比如代码通过测试）、或者让另一个模型当裁判。来源不同，质量特性不同，数据里应该标清楚。
 
 #### 用模型当裁判的坑
 
-让模型打标签便宜、快，但会把它自己的偏差带进来：
+让模型批量打标签也可能把裁判自身的偏差带进来：
 
 - **长度偏好**：更长的回答更容易被判"更好"，哪怕内容没多。
 - **位置偏好**：放在前面的候选更占便宜。
 - **风格偏差**：礼貌、结构化、带列表的回答得分高，不管对不对。
 
-BLEU、ROUGE 这类相似度指标也不能当人类偏好用——它们量的是"和参考答案像不像"，不是"好不好"。人类标签同样需要统一 rubric 和交叉复核。
+做个小检查。第一次把 A 放左边、C 放右边，第二次交换位置，评价标准保持不变。如果裁判两次都选左边，就标记这对样本复核。一次翻转也可能来自随机性，要跨多对样本重复观察，才能判断是否存在系统性的位置偏好。
+
+BLEU、ROUGE 衡量与参考文本的重合程度，无法直接代表人的偏好。保存数据时，除三元组外还可以留下标注来源、评价标准、原始投票和显示顺序，方便追查分歧。
 
 ### 5. 偏好优化和 SFT 的本质区别
 
@@ -868,24 +1093,31 @@ SFT 学的是"答案长什么样"：给一个示范，让模型给这个示范�
 
 这个区别决定了一件事：**不能把坏回答直接当 SFT 的目标去训。** 那是在教模型模仿坏回答。坏回答在偏好数据里的角色是"被比下去的那一个"，它的信息在"关系"里，不在文字本身。
 
-一个细微之处：SFT 的 [softmax 交叉熵](../../content/collections/cme295/basics.md#part-8)其实也会通过归一化压低非目标候选的概率——真实词概率抬高，其他词自然下降。所以"之前完全没有负信号"是课堂上的直觉说法，不是严格的数学事实。偏好优化加的是**回答级别**的负信号，比 token 级别的归一化更直接。
+一个细微之处，SFT 的 [softmax 交叉熵](../../content/collections/cme295/basics.md#part-8)也会影响非目标 token。目标 token 的概率上升时，其余 token 的**概率总和**会下降，单个候选却未必都下降。偏好对额外指明了哪一条完整回答在这次比较中落选。
+
+<figure class="rlhf-map"><figcaption>图 2 · 同一条 A ≻ B 的记录，接下来交给谁？</figcaption><div><span>经典 RLHF</span><b>→</b><span>用偏好对训练评分器</span><b>→</b><strong>给新回答打分<br>再优化生成策略</strong></div><div><span>标准离线 DPO</span><b>→</b><span>两份模型都读 A 和 B</span><b>→</b><strong>比较相对概率变化<br>更新生成策略</strong></div></figure>
+
+可以接着读[奖励模型如何学会评分](../../content/collections/cme295/l3-rlhf.md)，再看 [DPO 怎样直接使用偏好对](../../content/collections/cme295/l3-dpo.md)。标注者只需告诉我们选了谁，无须指定 A 应该得多少奖励分。
 
 ### 6. 偏好数据不能修复所有错误
 
 什么时候该用偏好优化，什么时候该回去查 SFT（监督微调）数据？看模型出的是什么问题：
 
-| 现象 | 更可能的原因 | 该做什么 |
+| 现象 | 一种可能的原因 | 可以先检查什么 |
 | --- | --- | --- |
 | 回答都对，但语气、长度、格式不合要求 | 模型不知道"哪种更好" | 偏好优化 |
 | 回答事实错误、答非所问 | 模型不知道"什么是对的" | 查 SFT 数据：标签错、覆盖缺 |
 | 过度拒答 | SFT 数据里"不能"太多 | 查 SFT 数据 |
 | 训练集胜率很高，但真实使用变差 | 评判器偏差被利用 | 查偏好标签 |
 
-一句话：**偏好优化调的是"好里的取舍"，修不了"错"。** 事实错误要先回到 SFT 数据去修；把错误回答放进偏好对里当 loser，模型学到的是"别这么说"，不是"该说什么"。
+如果 A 正确、B 错误，并且标注者核实过事实，这对数据也能提供纠错信号。反过来，如果两条都算错了，只选“语气更自然”的一条，标签里依然没有正确解法。此时应先补充可靠示范或可核验的答案，再决定如何训练。
 
 偏好训练的评估也因此要包含事实性、帮助性、格式约束与未见任务，而不只看训练集胜率。一个极其礼貌但事实错误的回答，胜率再高也没有完成任务。
 
 ### 理解检查
+
+<details><summary>只知道 A 胜 B、C 也胜 B，能推出 A 胜 C 吗？</summary><p>不能。两条记录都没有区分 A 和 C，需要直接比较或查看更完整的排序。</p></details>
+<details><summary>五个人中有四个选 A，应该把 0.8 填成 A 的奖励分数吗？</summary><p>不用。0.8 描述这组人的投票比例。标准偏好对可以只保存谁胜谁负，原始票数另存用于复核。</p></details>
 
 <details><summary>为什么一对回答要对应同一个提示？</summary><p>这样比较的差异主要来自候选回答，而不是任务本身不同。奖励模型或 DPO 都需要明确提示条件。</p></details>
 <details><summary>AI 生成标签还能直接叫 Human Feedback 吗？</summary><p>应说明标签来源。经典 RLHF（基于人类反馈的强化学习）的 HF 来自人类偏好；用 AI 反馈或可验证规则时不要掩盖这种区别。</p></details>
@@ -899,7 +1131,9 @@ SFT 学的是"答案长什么样"：给一个示范，让模型给这个示范�
 
 PDF 第 70–86 页。RLHF（基于人类反馈的强化学习） = Reinforcement Learning from Human Feedback。经典配方先把人类偏好拟合成奖励模型，再用奖励信号优化生成策略。
 
-<div class="flow"><span class="chip">人类偏好对</span><span class="arrow">→ 训练 →</span><span class="chip">奖励模型 RM</span><span class="arrow">→ 冻结后评价采样 →</span><span class="chip">更新生成模型 Policy</span></div>
+回想 SFT。给模型一篇好范文，它可以学着写。如果老师只圈出了两篇作文中更好的一篇，我们又能教模型什么？先教一个评分器判断老师会选哪篇，再让写作者自己练习，根据评分调整写作习惯。
+
+<figure class="rlhf-map"><figcaption>图 1 · 先看每一轮谁在学习</figcaption><div><span>人比较 A 和 B</span><b>→</b><span>预测人的选择</span><b>→</b><strong>更新评分器 RM</strong></div><div><span>模型自己写回答</span><b>→</b><span>冻结的 RM 打分</span><b>→</b><strong>更新生成模型 Policy</strong></div></figure>
 
 沿用上一节的例子：同一个提示问“推荐一种和泰迪熊一起做的活动”，人更喜欢 A“读故事书”，而不是 B“别再花时间陪它”。这条标签只比较了 A 和 B。如果模型明天写出 C“带它去拍照”，谁来评价 C？每次请人重新比较，成本高，也很难跟上生成速度。经典 RLHF（基于人类反馈的强化学习）先用已有比较训练一个评分器，再让它给新采样的回答打分。这样可以复用人的判断，但评分器也会判错。
 
@@ -921,6 +1155,14 @@ PDF 第 70–86 页。RLHF（基于人类反馈的强化学习） = Reinforcemen
 
 实现时，可以在读完整条回答后的隐藏表示上接一个输出层，只输出一个数，而不是词表上的一组概率。
 
+#### 同一个 Transformer，为什么能做两种工作？
+
+课件第 79 页介绍了给预训练模型接上评分用的输出层。把隐藏向量想成模型读完文本后整理的一行信息。最后接多少列权重，就能把这一行信息变成多少个输出。下图采用行向量，隐藏维度和词表大小都是教学设定，省略偏置。
+
+<figure class="rlhf-map"><figcaption>图 2 · 两种输出层的形状（两条路径分别看）</figcaption><div><span>读到当前前缀<br>1 × 4</span><b>×</b><span>语言模型头<br>4 × 6</span><b>→</b><strong>1 × 6<br>六个候选的 logits</strong></div><div><span>读完提示和回答<br>1 × 4</span><b>×</b><span>奖励头<br>4 × 1</span><b>→</b><strong>1 × 1<br>一个奖励分数</strong></div></figure>
+
+上面一行接 softmax，回答“下一个 token 可能是什么”。下面一行给每条完整回答各算一个分数。要估计人更喜欢哪条，还得把两个分数放在一起比较。
+
 ### 3. Bradley–Terry：把分差变成偏好概率
 
 人只标了“A 优于 B”，没有给出标准分数。怎样用这条标签训练评分器？分三步。
@@ -937,7 +1179,7 @@ p / (1 − p) = exp(d)
     = 1 / (1 + exp(−d)) = σ(d)      ← 分子分母同除 exp(d)
 ```
 
-这就是这里用 sigmoid 的原因：`d = 0` 时 `p = 0.5`，两边各一半机会；把两个回答对调，`d` 变号，`p` 也随之翻转成 `1 − p`。这是建模假设，不是说人一定按这个公式选择。
+这就是这里用 sigmoid（激活函数） 的原因：`d = 0` 时 `p = 0.5`，两边各一半机会；把两个回答对调，`d` 变号，`p` 也随之翻转成 `1 − p`。这是建模假设，不是说人一定按这个公式选择。
 
 **第三步：用人的选择计分。** 把“选 A 还是选 B”当作二选一分类。第二步给出模型预测人会选 `y_w` 的概率，对这个概率取负对数，就是这条偏好标签的交叉熵。训练时再对许多对回答求平均：
 
@@ -953,9 +1195,19 @@ E：对训练集中的许多偏好对取平均
 
 切换上面的实验，尤其看分差为负的那一档：人的标签没变，变的是评分器把分数排反了，所以损失比同分时更大。
 
+#### 动手算一次，谁把分数改高了？
+
+**补充手算，以下均为教学数据。** 暂时把奖励头缩小到只有一个可训练权重 `w`。假设冻结的主干给 A、B 提取的特征分别为 1 和 0，评分规则是 `分数 = w × 特征`。这样 A 得 w 分，B 得 0 分，分差正好是 w。
+
+1. 从 `w = 0` 开始。两条回答同分，预测人选 A 的概率是 0.5。
+2. 人选了 A。对这条标签，损失 `−ln σ(w)` 对 w 的梯度是 `σ(w) − 1 = −0.5`。负号表示把 w 调大一点，损失会下降。
+3. 为方便手算，取学习率 2。梯度下降给出 `新 w = 0 − 2 × (−0.5) = 1`。重新评分后，A 得 1 分、B 得 0 分，预测人选 A 的概率变为 0.7311，损失降到 0.3133。
+
+人只选了 A，**没有人指定 A 应该得 1 分**。B 一直为零是因为这里把它的特征设成了零。真实网络共享许多参数，更新后两条回答的得分都可能变。
+
 ### 4. 为什么奖励不能当真理？
 
-先回答“那为什么还要用它”。人标过的回答是有限的，而 policy 会不断生成新的回答——没人给过标签的回答也需要分。RM 是唯一能把有限标签扩展到海量采样的信号源，没有它，下一步无从下手。
+在这套经典配方里，RM 把有限的人类比较推广到新回答。换一种训练方法，也可以用程序测试给代码评分，或像[下一章的 DPO](../../content/collections/cme295/l3-dpo.md)那样直接利用偏好对。
 
 但它只能近似：
 
@@ -972,11 +1224,50 @@ E：对训练集中的许多偏好对取平均
 - `π_ref`：训练前的一份快照，冻结不动。
 - `rφ`：第一步训好的奖励模型，也冻结。
 
-流程就是：把提示给 `πθ`，让它采样回答；用 `rφ` 给这些回答打分；再根据分数更新 `πθ`。
+课件第 84–86 页从 SFT 模型开始训练策略。可以把同一个检查点想成两份副本，一份继续练习，一份保持原样。冻结表示参数不更新，模型仍然可以参与计算。
+
+<figure class="rlhf-map"><figcaption>图 3 · 用同一条新回答做两项检查</figcaption><div><span>SFT 起点</span><b>→</b><span>当前策略采样回答</span><b>→</b><strong>记录生成概率</strong></div><div><span>冻结的参考策略</span><b>→</b><span>读同一提示和回答</span><b>→</b><strong>提供参考概率</strong></div><div><span>冻结的评分器</span><b>→</b><span>读同一提示和回答</span><b>→</b><strong>提供奖励分数</strong></div></figure>
+
+#### 评分器给 A 打了 1 分，生成模型就更常写 A 了吗？
+
+还没有。沿用上面的教学评分器，假设只有 A、B 两种完整回答。生成模型最初各用一半概率选它们。现在同时有三个数，每个数回答的问题都不同。
+
+| 问题 | 谁给出答案 | 数值 |
+| --- | --- | --- |
+| A 得了几分？ | RM | 1 分 |
+| 评分器预测人会选 A 的概率是多少？ | 比较 A、B 的分差 | 73.11% |
+| 模型自己生成 A 的概率是多少？ | Policy | 50% |
+
+#### 一次策略更新怎样改变概率？
+
+**补充示例，先单独看奖励，暂不加 KL。** 把生成模型也简化到只有一个可调参数 `z`，它控制 A 的生成概率 `p = σ(z)`，B 的概率为 `1 − p`。前面调的是评分器的 w，现在只调生成模型的 z。
+
+1. **先估计平常能得几分。** 从 `z = 0` 出发，平均奖励是 `0.5 × 1 + 0.5 × 0 = 0.5`。用它作本次更新的基准。
+2. **让模型自己抽一次。** 假设抽到了 A，得 1 分，比基准高 `1 − 0.5 = 0.5`。这个“比预期好多少”的量叫优势（Advantage），记作 `Adv`。抽到 B 则为 `−0.5`。
+3. **让这次经验影响下次选择。** 对这次抽到的 A，最小化 `L = −Adv × ln p`。把优势当作固定反馈，正优势会鼓励提高这条回答的概率。若抽到 B，负优势会促使模型降低 B 的概率。
+
+<details><summary>展开手算，看看生成 A 的概率怎样从 50% 变到约 56.22%</summary><p>因为 p = σ(z)，所以 ln p 对 z 的导数是 1 − p。损失梯度为 −Adv × (1 − p) = −0.5 × 0.5 = −0.25。取教学学习率 1，更新后 z = 0 − 1 × (−0.25) = 0.25。于是 p = σ(0.25) ≈ 0.5622。评分器仍给 A 打 1 分。</p></details>
+
+#### 完整回答只有一个分数，怎么传到每个 token？
+
+把 A 示意切成 `读 / 故事书 / [EOS]`。生成整句的概率是每一步条件概率的乘积，取对数以后就能拆成三项。这里的切分只为教学，实际 tokenizer 可能不同。
+
+```text
+每一步都看同一个提示 x
+p₁ = P(读 | x)
+p₂ = P(故事书 | x, 读)
+p₃ = P([EOS] | x, 读, 故事书)
+
+样本损失 = −Adv × (ln p₁ + ln p₂ + ln p₃)
+```
+
+梯度沿生成模型算出的三个对数概率回传。采样得到的文字和评分在这一步固定。这样就能用一句话的奖励训练多个位置，但如果回答前半句有用、后半句啰嗦，整句得分很难指出哪一步该改。这叫**信用分配（credit assignment）**。这里展示的是简化策略梯度，完整 PPO 留到第四讲。
+
+#### 把奖励与偏离代价合在一起
 
 **第一项：让平均奖励升高。** 对提示 `x`，从当前策略 `πθ` 采样完整回答 `y`，用 `rφ` 打分，再对分数取平均：`E_x E_y~πθ [rφ(x,y)]`。
 
-这个双重期望对什么取平均？举个例子：假设这个 batch 有 2 个提示，每个提示采样 3 条回答，就得到 2 × 3 = 6 个分数。把它们加起来除以 6，就是这一项。真实训练用几百上千个提示，算法完全一样。
+这个双重期望对什么取平均？先看同一个问题的不同回答，再看不同问题。若一批有 2 个等权提示，每个采样 3 条回答，可以用这 6 个分数的平均值估计期望奖励。
 
 注意目标不是"找出一条高分回答"——那只是解码。目标是把分数变高这件事渗透进参数里，让策略**以后更常**生成高分回答。
 
@@ -1001,7 +1292,7 @@ J(θ)=E_x E_y~πθ [rφ(x,y)] − β E_x KL(πθ(·|x) || π_ref(·|x))
 | Reference π_ref | 通常冻结 | 提供分布约束基准 |
 | Value model | 取决于算法 | 估计回报或基线，不是所有方法都有 |
 
-**重要：** 不是把离散生成的字符串直接无条件可导地传过 RM，就能对生成 token 做普通监督反向传播。策略梯度利用 log 概率等构造学习信号，相关细节不能被“评分后反传就行”省略掉。
+训练结束后，普通对话可以只部署更新后的生成模型。如果产品还要给多个回答重排，才可能另外调用评分器。
 
 ### 6. KL 在惩罚什么？
 
@@ -1017,13 +1308,35 @@ KL=0.8 ln(0.8/0.5)+0.2 ln(0.2/0.5)≈0.1927 nats
 
 假设两个回答的奖励分别为 1 和 0。若 policy 与 reference 一样，期望奖励是 0.5，KL 是 0，目标值就是 0.5。把第一个回答的概率提高到 0.8 后，期望奖励升到 0.8。取 `β = 0.5`，扣除偏离代价后得到 `0.8 − 0.5 × 0.1927 ≈ 0.7036`。**新目标值仍高于 0.5**：KL 不是要求策略保持不变，而是让奖励的提升值得这次偏离。
 
+#### 试一试，什么时候值得改变回答习惯？
+
+延续 A 得 1 分、B 得 0 分的例子。这里直接比较两种候选策略，80% 是设定的比较点，并非上面训练一步的结果。先猜一猜，若把 β 从 0.5 提高到 2，你还会选择更常生成 A 的策略吗？
+
+
+交互图解「实验：改变 β，哪种策略更划算？」见[对应章节源文档](../../content/collections/cme295/l3-rlhf.md)，构建网站后可在该章节操作。
+
+
+看最后一列。β 为 0 时只看奖励。β 为 0.5 时，改变习惯仍然划算。β 为 2 时，偏离代价约为 0.3855，超过了 0.3 的奖励增量，原策略在这两者中胜出。切换 β 改变的是评价标准，两种候选策略的概率始终固定。
+
 ### 7. Reward hacking（奖励投机）：高分不等于好答案
+
+回到泰迪熊的例子。假设标注者经常选较长的答案，因为那些答案给出了具体玩法。评分器却只学到了“越长越好”。试着替用户选一次。
+
+| 候选回答（教学构造） | 用户能做什么？ |
+| --- | --- |
+| 给小熊读故事，每翻一页就替它猜猜下一页会发生什么。 | 马上可以开始玩 |
+| 陪伴小熊很重要，非常重要，真的非常重要，值得我们一直重视…… | 仍然不知道玩什么 |
+
+如果第二条反而得分更高，继续优化这个分数可能让重复越来越多。一个简单的检查办法是保留同一条建议，只增加重复句，再看评分是否无故升高。
 
 模型可能找到奖励模型偏爱的形式，却绕过真实任务。例如长篇重复得到高分，但没有回答用户问题。KL 约束能抑制某些过度偏移，**不能保证消除 Reward hacking（奖励投机）**。
 
 应配合独立任务评测、人工抽检、奖励数据维护与约束检查。模型越擅长优化错误代理目标，问题可能越明显。
 
 ### 理解检查
+
+<details><summary>评分器预测人有 73.11% 的概率选 A，生成模型也会以这个概率写 A 吗？</summary><p>两者分别预测人的选择和模型自己的行为。只训练评分器后，例子里的生成概率仍为 50%。</p></details>
+<details><summary>如果 A 得 1 分，但本题的预期得分是 1.5，为什么可能降低 A 的概率？</summary><p>按示例的基准算法，优势为 1 − 1.5 = −0.5。绝对分数为正，表现仍低于预期。</p></details>
 
 <details><summary>训练奖励模型与策略优化时，都只更新同一组参数吗？</summary><p>不是。第一步训练 RM；第二步通常固定 RM 与 reference，更新 policy。具体算法可能还训练 value model。</p></details>
 <details><summary>把 r_w 和 r_l 同时加10，成对偏好是否改变？</summary><p>不改变，因为 Bradley–Terry 概率只依赖两者分差。这也是为什么不能把绝对分数直接当统一质量刻度。</p></details>
@@ -1035,9 +1348,36 @@ KL=0.8 ln(0.8/0.5)+0.2 ln(0.2/0.5)≈0.1927 nats
 
 PDF 第 87–90 页。经典 RLHF（基于人类反馈的强化学习）往往要训练 RM，再进行策略优化，工程与调参较复杂。DPO（Direct Preference Optimization）通过重新表达偏好目标，直接在偏好对上优化语言模型，不必单独拟合一个显式奖励模型。
 
-**不是“不需要 reference”**，标准 DPO 仍以冻结参考模型的回答概率作为基准。不是“没有 reward model，所以可以没有偏好标签”。
+接着[上一章的 RLHF](../../content/collections/cme295/l3-rlhf.md)想。用户问“推荐一种和泰迪熊一起做的活动”。人选了 A“读故事书”，淘汰了 B“别再花时间陪它”。手里已经有这张选票，能不能直接用它教写回答的模型？
 
-### 2. 先认识公式里的对象
+<figure class="rlhf-map"><figcaption>图 1 · 同一张选票，两条训练路线</figcaption><div><span>经典 RLHF<br>人选 A</span><b>→</b><span>训练评分器<br>给新回答打分</span><b>→</b><strong>用奖励优化策略</strong></div><div><span>离线 DPO<br>人选 A</span><b>→</b><span>读已有的 A 和 B<br>比较概率变化</span><b>→</b><strong>用成对损失更新策略</strong></div></figure>
+
+“直接”指的是偏好标签可以直接用来计算生成模型的损失。标准离线 DPO 省去了单独训练评分器和当场采样新回答的步骤，仍需要偏好标签和冻结参考模型提供的基准概率。
+
+#### 为什么不能只看模型现在更容易生成谁？
+
+假设现在生成 A 的概率是 B 的两倍。这算进步吗？如果训练前两者机会相同，A 的相对优势变大了。如果训练前 A 的概率已经是 B 的四倍，优势反而缩小了。**先问起点在哪里，再看这一对回答的相对变化。**
+
+### 2. 一条偏好数据，为什么要算四个概率？
+
+把提示和现成的回答拼起来，像预训练中的 Teacher Forcing 一样，逐个位置读取目标 token 的概率。两份模型都读同样的 A、B。下面是教学数据。
+
+<figure class="rlhf-map"><figcaption>图 2 · 每行看一条回答，最后比较变化倍数</figcaption><div><span>A · 人选中<br>参考概率 0.2</span><b>→</b><span>当前概率 0.4</span><b>→</b><strong>变为原来的 2 倍</strong></div><div><span>B · 人淘汰<br>参考概率 0.2</span><b>→</b><span>当前概率 0.1</span><b>→</b><strong>变为原来的 0.5 倍</strong></div></figure>
+
+A 相对 B 的概率比变成原来的 `2 ÷ 0.5 = 4` 倍。参考模型始终冻结，参考对数概率也可以预先保存。反向传播时，当前模型读 A 和 B 的两条计算路径都参与参数更新。
+
+#### 一条完整回答的概率从哪来？
+
+假设 A 被切成 `读 / 故事书 / [EOS]`，每一步都读到问题 x 和前面的真实 token。以下是教学切分和假设概率。
+
+```text
+P(A | x) = P(读 | x) × P(故事书 | x, 读) × P([EOS] | x, 读, 故事书)
+         = 0.8 × 0.625 × 0.8 = 0.4
+```
+
+提示供模型读取，计入乘积的是回答部分。长回答的连乘容易小到计算机无法表示，实际通常把各项取自然对数后相加。标准公式用总和，改成每 token 平均值会改变长短回答之间的比较。
+
+#### 把刚才的比较写成公式
 
 - x：提示。
 - y_w、y_l：同一提示下较好与较差回答。
@@ -1051,7 +1391,11 @@ m = β [ln(πθ(y_w|x)/π_ref(y_w|x))
 L_DPO（DPO 损失）= −E ln σ(m)
 ```
 
-课件把 `β ln(πθ/π_ref)` 解释为一种隐式奖励形式，因此成对结构与 Bradley–Terry 相似。
+先读中括号里的两项。每项都是“现在的概率除以起点概率，再取自然对数”。概率翻倍得到正数，减半得到负数，没变就是零。**m 是两项之差乘以 β**。对固定的概率，β 越大，送进 sigmoid 的差距就被放得越大。学习率则控制优化器迈多大一步。
+
+上一章的 Bradley–Terry 模型把两个奖励分数相减，再用 sigmoid 转成偏好概率。课件第 87 页把 `β ln(πθ/π_ref)` 看作一个**隐式奖励**。把它代入上一章的分差，正好得到 m。两条回答共用同一个提示，所以只依赖提示的公共加项会在相减时抵消。
+
+`σ(m)` 是这套成对模型给“人选 A”分配的概率。人确实选了 A，所以这个概率越大，`−ln σ(m)` 越小。`E` 表示对许多条偏好数据取平均。
 
 ### 3. 一个可手算的概率例子
 
@@ -1073,7 +1417,22 @@ m=0.5[ln2−ln0.5]=ln2≈0.6931
 新损失=−ln(2/3)≈0.4055
 ```
 
-我们构造的是“更新后可能状态”，没有声称执行某个优化器一步一定到这组概率。
+**别把两个概率混在一起。** 自由生成时，写出 A 的概率为 0.4。给定这一对回答，DPO 对“人选 A”这个标签的预测概率约为 66.67%。前者在所有可能回答中计算，后者只描述这次比较。表格里的更新后状态是为了演算而设定的。
+
+#### 补充手算，真正走一步梯度下降
+
+从初始状态重新开始。为看清一次更新，假设其他回答合占 0.6，剩下的 0.4 在 A、B 间分配。用一个旋钮 z 控制分配比例，往上调就把一部分概率从 B 移给 A。
+
+```text
+P(A) = 0.4 × σ(z)       P(B) = 0.4 × (1 − σ(z))
+初始 z = 0，两者各得 0.2
+```
+
+参考模型两者等概率，当前模型的 `ln[P(A)/P(B)] = z`，所以 `m = 0.5 × z`。现在只需要找出让损失下降的方向。
+
+<details><summary>展开看梯度，为什么要把 z 调大？</summary><p>对这一对回答，L = −ln σ(0.5z)。用链式法则得到 dL/dz = 0.5 × [σ(0.5z) − 1]。代入 z = 0 得 −0.25。梯度为负，往正方向走一小步可以降低损失。</p></details>
+
+取教学学习率 1，更新后 `z = 0 − 1 × (−0.25) = 0.25`。于是 A 的概率约为 0.2249，B 约为 0.1751，损失从 0.6931 降到 0.6326。整个过程中没有评分器给 A 打分，训练信号来自人选了 A 这件事。真实模型会同时调整许多共享参数，其他回答的概率也会跟着变。
 
 ### 4. 到底鼓励什么变化？
 
@@ -1081,7 +1440,19 @@ m=0.5[ln2−ln0.5]=ln2≈0.6931
 
 **更准确的表述是扩大相对差距**，而非保证“每次 winner 绝对概率都上升、loser 绝对概率都下降”。参数共享和归一化可能使实际变化更复杂。
 
-完整回答概率通常是回答 token 条件概率连乘；实现中用 log 概率求和。不能把某个位置的最高 softmax 值拿来代替整条回答概率，也不能未经说明就改成每 token 平均的变体。
+#### 猜一猜，A 的概率下降时，损失也能下降吗？
+
+固定参考概率 A、B 各 20%，β 为 0.5。切换三个假设状态，先看 A，再看 `A/B`，最后看损失。三档互相独立，不代表连续训练步骤。
+
+
+交互图解「实验：A 的概率下降，DPO 损失也能下降吗？」见[对应章节源文档](../../content/collections/cme295/l3-dpo.md)，构建网站后可在该章节操作。
+
+
+- **一升一降**时，A/B 从 1 升到 4，损失降到 0.4055。
+- **两者都升**时，A、B 各占 30%，A/B 仍是 1。虽然 A 更常出现了，损失仍为 0.6931。
+- **两者都降**时，A 降到 15%，B 降到 5%，其余回答合占 80%。A/B 反而升到 3，损失降到 0.4557。
+
+所以即使这对样本的损失下降，也值得让模型自由生成几次，检查它把概率转给了哪些其他回答。
 
 ### 5. 与其他方法比较
 
@@ -1102,6 +1473,9 @@ DPO 常以固定离线回答训练，所以也可能遇到与实际模型采样�
 
 ### 理解检查
 
+<details><summary>如果当前模型和参考模型完全相同，但两者原本都偏向 A，为什么 σ(m) 还是 0.5？</summary><p>对每条回答，当前概率除以参考概率都等于 1。两项取对数后都是 0，所以 m = 0。这只说明相对起点没有变化。</p></details>
+<details><summary>把 B 删掉，只训练模型模仿 A，会怎样？</summary><p>可以对 A 做 SFT，但失去了比较 A 和 B 所需的信息。即使两者同比增长，模仿 A 的损失也能下降，而标准 DPO 的成对损失不变。</p></details>
+
 <details><summary>DPO 的 winner 与 loser 是训练时重新生成的吗？</summary><p>标准离线 DPO 直接使用固定偏好对；在线或迭代变体可重新收集数据，需要明确采用哪一种。</p></details>
 <details><summary>为什么 reference 概率不能直接省掉？</summary><p>标准目标比较的是相对参考的概率变化，省掉就改变目标和约束解释，不再是这里介绍的同一配方。</p></details>
 
@@ -1116,6 +1490,10 @@ PDF 第 91–124 页使用操作性定义：解决需要计算或组合条件的
 
 第二讲的 CoT 提示试图通过示范分步输出改善结果；本讲讨论用训练提高这类任务表现，而不是每次只在提示里写“请思考”。
 
+上一章的 [DPO](../../content/collections/cme295/l3-dpo.md) 已经拿到了两条回答和人的选择。现在换一种情况。我们手里有一道题，知道怎样检查答案，却没有人写好的解题示范。**能不能让模型自己多试几次，从成功和失败的差别中学习？**
+
+先分清两个问题。**可验证奖励**回答“这次尝试怎样判分”，**GRPO** 回答“同一道题试了几次，怎样用这些分数调整模型”。两者可以搭配，也可以分开使用。
+
 ### 2. 先建立一个可验证任务
 
 固定规则：Brown 只允许手洗；Panda 可以机洗但不能烘干；Polar 可以机洗和烘干。机洗15分钟，烘干15分钟，30分钟后出门。忽略取放等额外耗时，要求完成**机洗并烘干**。
@@ -1128,6 +1506,10 @@ PDF 第 91–124 页使用操作性定义：解决需要计算或组合条件的
 
 简短可检验说明：“只有 Polar 同时满足两种设备条件，且总时间30分钟。”课堂用例是逻辑约束题，不是通用洗护建议。
 
+<figure class="rlhf-map"><figcaption>图 1 · 逐项检查课件第 123–124 页的条件</figcaption><div><span>Brown</span><b>→</b><span>只能手洗</span><b>→</b><strong>第一关就不满足</strong></div><div><span>Panda</span><b>→</b><span>能机洗，不能烘干</span><b>→</b><strong>第二关不满足</strong></div><div><span>Polar</span><b>→</b><span>两项都允许<br>15 + 15 = 30</span><b>→</b><strong>刚好按时完成</strong></div></figure>
+
+试着只改一个条件。如果提前一分钟出门，即使 Polar 可以用两台机器，也没有符合条件的玩偶。把这样的变体留作测试，可以检查模型有没有把时间限制用上。
+
 ### 3. 可验证奖励是什么？
 
 **定义：** 通过明确规则、答案比较或程序测试，对候选输出给出可复查的反馈。例如：
@@ -1135,6 +1517,27 @@ PDF 第 91–124 页使用操作性定义：解决需要计算或组合条件的
 - 年龄算式与固定年份比较。
 - 代码通过隐藏测试。
 - 输出满足题目明确条件。
+
+#### 先当一次出题人，怎样给这四条回答打分？
+
+让同一个模型对上面的题独立生成四次，每次生成一条完整回答，叫一次 **rollout（采样）**。下表是人为构造的教学样本。为了方便核对，要求写出最终选择和简短依据。
+
+| 编号 | 最终选择 | 给出的依据 |
+| --- | --- | --- |
+| 1 | Polar | 允许机洗和烘干，15 + 15 = 30 分钟。 |
+| 2 | Polar | 两项都允许，15 + 15 = 20 分钟。 |
+| 3 | Panda | Polar 可以烘干，所以我选 Panda。 |
+| 4 | Brown | 手洗也算机洗。 |
+
+先猜一猜，如果程序只搜索全文有没有出现 `Polar`，第 3 条会得几分？再试试只读最终选择，或者连依据一起核对。每条通过得 1 分，否则得 0 分。
+
+
+交互图解「实验：只换判分规则，哪条回答会被奖励？」见[对应章节源文档](../../content/collections/cme295/l3-reasoning.md)，构建网站后可在该章节操作。
+
+
+第一档会误奖第 3 条。第二档排除了它，却仍给算错时间的第 2 条满分。第三档只接受第 1 条。这里用预先标好的条件和算术检查模拟核对依据，没有让程序去理解任意自然语言。**验证器能保证的范围，取决于它实际检查了什么。**
+
+后面先采用第二档，只检查最终选择。因此第 2 条和第 1 条同分。记住这处漏洞，等算完优势，再看它会怎样影响训练。
 
 **验证也有边界：** 测试覆盖不足、答案解析错误、程序利用测试漏洞，都可能产生高奖励但错误行为。不是“用了程序就不需要检查奖励”。
 
@@ -1152,7 +1555,15 @@ PDF 第 91–124 页使用操作性定义：解决需要计算或组合条件的
 
 GRPO = Group Relative Policy Optimization。课件第 110–122 页给出直觉流程：
 
-<div class="flow"><span class="chip">同一道题 q</span><span class="arrow">→ policy 采样 G 个回答 →</span><span class="chip">规则或奖励器评分</span><span class="arrow">→ 组内比较 →</span><span class="chip">优势信号＋策略约束 → 更新</span></div>
+<figure class="rlhf-map"><figcaption>图 2 · 跟着同一组回答走一轮</figcaption><div><span>同一道题<br>采样四次</span><b>→</b><span>只核对最终选择</span><b>→</b><strong>奖励<br>1，1，0，0</strong></div><div><span>组内平均得分<br>0.5</span><b>→</b><span>减均值，再除以标准差</span><b>→</b><strong>优势<br>+1，+1，−1，−1</strong></div></figure>
+
+**为什么要同一道题？** 想象一组人在比赛解题。如果把简单题和难题混在一起，低分可能只是题目更难。GRPO 让同一策略对一道题多试几次，用这组尝试的平均表现作基准。这样可以省去单独训练一个价值模型来估计这个基准。判分的工作仍然要做。
+
+#### 从奖励到优势，手算三步
+
+1. **找基准。** 四次奖励的均值是 `(1 + 1 + 0 + 0) ÷ 4 = 0.5`。这表示这次采样中一半通过，不能据此断定模型以后总能答对一半。
+2. **看离平均值有多远。** 四条分别偏离 `+0.5、+0.5、−0.5、−0.5`。直接相加会抵消，所以先平方、求平均、再开方。得到总体标准差 `√[(0.25 + 0.25 + 0.25 + 0.25) ÷ 4] = 0.5`。
+3. **换成同一种尺度。** 第 1 条比平均值高 `0.5 ÷ 0.5 = 1` 个标准差，第 3 条低 1 个标准差。第 3 条的原始奖励依然是 0，但它比本组平均表现差，所以优势为负。
 
 **优势 Advantage**表达一个候选相对基线好多少。一个常见的教学归一化写法是：`Aᵢ=(rᵢ−组均值)/(组标准差+ε)`。算法变体在是否标准化、序列或 token 级处理上可能不同。
 
@@ -1162,15 +1573,33 @@ GRPO = Group Relative Policy Optimization。课件第 110–122 页给出直觉�
 交互图解「实验：同一道题，一组回答的相对表现」见[对应章节源文档](../../content/collections/cme295/l3-reasoning.md)，构建网站后可在该章节操作。
 
 
-奖励[1,1,0,0]，均值0.5，标准差0.5，优势[1,1,−1,−1]。表示前两条相对本组更好；**不是把整条答案逐字直接标为正确与错误**。
+切换到“全部正确”和“全部错误”。两组的平均分分别为 1 和 0，优势却都为零。前者说明这次全部通过，后者说明一次也没通过。**只看优势会丢掉任务完成情况，所以还要记录通过率。**
 
-### 6. 它不是完整的 GRPO 公式
+再回到算错时间的第 2 条。只看最终选择时，它的优势是 +1。若连依据一起核对，奖励变为 `[1,0,0,0]`，均值 0.25，标准差约 0.4330，第 2 条的优势变成 `−0.25 ÷ 0.4330 ≈ −0.5774`。同一条回答的学习方向翻转了。
 
-真实训练还需要处理采样时 policy_old 与训练中 policy 的概率比、裁剪、token 汇总、可能的 reference KL 等。**old policy 与 reference 不一定是同一个角色**：一个记录采样策略，另一个限制相对基准的漂移。
+### 6. 优势怎样改变下一次回答？
+
+**补充手算，只看第一次更新的方向。** 把任务缩成一个二选一动作，选 Polar 或选其他玩偶。设模型用一个参数 z 控制 `p = σ(z)`，即选择 Polar 的概率。初始 `z = 0`，所以 `p = 0.5`。沿用只核对最终选择的四次采样，把算好的优势固定下来。
+
+回想 [RLHF 的策略梯度例子](../../content/collections/cme295/l3-rlhf.md)。对采到的动作，简化损失是 `−优势 × ln P(该动作)`。正优势鼓励这次选择，负优势抑制这次选择。**正负优势加起来等于零，更新会互相抵消吗？**
+
+<details><summary>展开手算，为什么四次尝试都把 z 往上推？</summary><p>第 1、2 次选 Polar，损失各为 −ln p，对 z 的导数是 p − 1 = −0.5。第 3、4 次选其他，优势为 −1，损失各为 ln(1 − p)，对 z 的导数是 −p = −0.5。平均梯度仍为 −0.5。取教学学习率 1，更新后 z = 0 − 1 × (−0.5) = 0.5，p = σ(0.5) ≈ 0.6225。</p></details>
+
+鼓励选 Polar 和抑制选其他玩偶，在这个二选一模型里指向同一方向。选择 Polar 的概率从 50% 升到约 62.25%。模型只学到了这道题上的选择倾向，能否算对时间还得另测。
+
+#### 从教学例子走向真实训练
+
+| 角色 | 回答的问题 | 这一轮如何变化 |
+| --- | --- | --- |
+| 采样策略 π_old | 收集样本时，这个 token 有多大概率出现？ | 这批样本的旧概率固定，下一批可刷新 |
+| 当前策略 πθ | 更新到现在，同一个 token 的概率是多少？ | 优化器更新参数 |
+| 参考策略 π_ref | 相对选定的起点，分布偏离了多少？ | 使用参考 KL 时通常冻结 |
+
+例如第一次更新前，当前策略与采样策略相同，同一动作的新旧概率比为 1。更新后若继续用这批数据，就要留意两者已经有差异。裁剪会限制目标对某些过大变化的鼓励。参考 KL 则用来控制相对另一份基准的整体漂移。
+
+上面的单动作例子省略了多 token 汇总、裁剪和参考 KL。完整目标见[第四讲 GRPO](../../content/collections/cme295/l4-grpo.md)。
 
 课件配图使用通用“Reward Model”方框，但可验证任务可以用规则或测试直接给奖励，不必训练一个人类偏好 RM。不要仅因为图里写 RM 就认定所有 reasoning RL 都另训奖励模型。
-
-第三讲主要建立直觉；完整目标推导在第四讲继续，不能把本页“优势越高越鼓励”当作可直接运行的更新算法。
 
 ### 7. 奖励稀疏的困难
 
@@ -1180,7 +1609,12 @@ GRPO = Group Relative Policy Optimization。课件第 110–122 页给出直觉�
 
 更长的输出可能在特定实验中出现，但**更长不等于更正确**。要同时观察正确率、token 开销、稳定性与新任务泛化。
 
+第 2 条的选择正确、算术错误，整句只给一个分数就很难告诉模型该保留哪一部分。下一章的[在线策略蒸馏](../../content/collections/cme295/l3-distillation.md)换一个角度，让学生自己写，再请教师在学生走到的每个位置提供更细的指导。
+
 ### 理解检查
+
+<details><summary>为什么第 3 条得了 0 分，优势却是负数？</summary><p>奖励看它是否通过检查，优势看它比组均值高还是低。0 低于 0.5，因此标准化后是 −1。</p></details>
+<details><summary>如果只把时间限制改为 29 分钟，原来的验证器还能用吗？</summary><p>不能继续把 Polar 写死为正确答案。两道工序至少需要 30 分钟，应允许回答“没有符合条件的玩偶”，并同步修改判分规则。</p></details>
 
 <details><summary>为什么同一组全正确时，优势演示全为0？</summary><p>所有奖励与均值相同，组内比较没有差异。本演示安全处理零标准差；真实训练可跳过、重新采样或采用其他目标，需要说明算法约定。</p></details>
 <details><summary>有了最终答案奖励，是否可以省去独立测试？</summary><p>不能。训练奖励本身可能有漏洞，而且模型会适应它。仍需未见题、隐藏测试与人工核对。</p></details>

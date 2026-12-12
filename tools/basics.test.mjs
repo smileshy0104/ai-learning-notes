@@ -153,6 +153,27 @@ test('concept 4 explains why the multiplication is there, not just how to do it'
   }
 });
 
+test('the exponential walkthrough normalises each row using its own sum', async () => {
+  const data = await loadContent(fileURLToPath(new URL('../', import.meta.url)));
+  const { exp, sum } = softmax(z);
+  const attention = [1 / Math.sqrt(2), 0, 1 / Math.sqrt(2)].map(Math.exp);
+  const total = attention.reduce((acc, value) => acc + value, 0);
+  const displayRow = values => `[${values.map(value => Number(value.toFixed(4))).join(', ')}]`;
+  for (const lang of ['zh', 'en']) {
+    const section = articleOf(data, lang).html.split('id="part-7"')[1].split('id="part-8"')[0];
+    for (const value of [2, 1, -1]) assert(section.includes(Math.exp(value).toFixed(4)));
+    assert(section.includes(displayRow(attention)));
+    assert(section.includes(total.toFixed(4)));
+    assert(section.includes(displayRow(attention.map(value => value / total))));
+    const rows = [...section.split('</table>')[0].matchAll(/<td>([−\d.]+)<\/td>/g)];
+    const expected = z.flatMap((score, index) => [
+      score.toFixed(3), (score - Math.max(...z)).toFixed(3), exp[index].toFixed(5), p[index].toFixed(4),
+    ]);
+    assert.deepEqual(rows.map(match => match[1].replace('−', '-')), expected);
+    assert(section.includes(`${exp[0].toFixed(5)} ÷ ${sum.toFixed(5)} ≈ ${p[0].toFixed(4)}`));
+  }
+});
+
 test('softmax shift, overflow guard and temperature examples match the text', () => {
   const shifted = softmax([2, 1]);
   near(shifted.exp[0] / shifted.sum, 0.7311, 1e-4);
@@ -167,6 +188,24 @@ test('softmax shift, overflow guard and temperature examples match the text', ()
   near(nearFlat[1], 0.2624, 1e-4);
   assert(sharp[1] > p[1] && p[1] > flat[1] && flat[1] > nearFlat[1], '温度应单调地改变尖锐程度');
   near(sharp.reduce((a, b) => a + b), 1);
+});
+
+test('the loss table scores the recorded word even when another word ranks first', async () => {
+  const data = await loadContent(fileURLToPath(new URL('../', import.meta.url)));
+  const probabilities = [0.01, p[target], 0.70, 0.99, 1];
+  const expected = probabilities.map(value => Number((-Math.log(value)).toFixed(3)));
+  for (const lang of ['zh', 'en']) {
+    const section = articleOf(data, lang).html.split('id="part-8"')[1].split('id="part-9"')[0];
+    const rows = [...section.matchAll(/<th scope="row">([\d.]+)<\/th><td>([^<]+)<\/td><td>([\d.]+)<\/td>/g)];
+    assert.deepEqual(rows.map(row => Number(row[1])), probabilities.map(value => Number(value.toFixed(4))));
+    assert.deepEqual(rows.map(row => Number(row[3])), expected);
+    assert.equal(rows[0][2], rows[1][2]);
+    assert.notEqual(rows[1][2], rows[2][2]);
+    for (const probability of p.slice(0, 2)) {
+      assert(section.includes(`−ln(${probability.toFixed(8)}) ≈ ${(-Math.log(probability)).toFixed(4)}`));
+    }
+    assert(section.includes(`ln 10 ≈ ${Math.log(10).toFixed(3)}`));
+  }
 });
 
 test('gradients, the finite-difference check and one update step agree', () => {
@@ -194,6 +233,35 @@ test('gradients, the finite-difference check and one update step agree', () => {
   near(p2[0], 0.464, 1e-4);
   near(-Math.log(p2[0]), 0.768, 1e-3);
   near((L - -Math.log(p2[0])) / L, 0.34, 5e-3);
+});
+
+test('the three update panels compare independent changes from the same weights', async () => {
+  const slope = p[target] - 1;
+  near(slope, -0.68746937, 1e-8);
+  near(slope * h[0], -0.34373468, 1e-8);
+  near(p[1] - 1, -0.6511);
+  const probe = z.slice();
+  probe[target] += 0.01 * h[0];
+  near(-Math.log(softmax(probe).p[target]) - L, -0.0034);
+  const data = await loadContent(fileURLToPath(new URL('../', import.meta.url)));
+  for (const mode of ['before', 'single', 'after']) {
+    const weights = W.map((row, feature) => row.map((value, column) => {
+      const change = mode === 'after' || (mode === 'single' && feature === 0 && column === target);
+      return change ? value - 2 * h[feature] * (p[column] - Number(column === target)) : value;
+    }));
+    const scores = weights[0].map((_, column) => dot(h, weights.map(row => row[column])));
+    const probabilities = softmax(scores).p;
+    const loss = -Math.log(probabilities[target]);
+    for (const lang of ['zh', 'en']) {
+      const html = articleOf(data, lang).html;
+      const panel = html.split(`class="panel panel-upd-${mode}">`)[1].split('</p>\n</div>')[0];
+      assert(panel.includes(loss.toFixed(3)));
+      assert(panel.includes(scores[target].toFixed(3)));
+      assert(panel.includes(weights[0][target].toFixed(4)));
+      const bars = [...panel.matchAll(/style="width:([\d.]+)%".*?<span>([\d.]+)%<\/span>/g)];
+      assert.deepEqual(bars.map(match => match.slice(1)), probabilities.map(value => Array(2).fill((100 * value).toFixed(1))));
+    }
+  }
 });
 
 test('MSE, per-token averaging, label smoothing and dropout examples are consistent', () => {

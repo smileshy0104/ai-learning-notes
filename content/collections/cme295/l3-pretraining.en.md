@@ -21,7 +21,11 @@ Three easily confused objects are worth separating first; every formula below re
 
 - At each position the model outputs **a full probability distribution over the vocabulary**, not one answer and not one score.
 - Training only checks **how much probability that distribution gave to the real token**; the other candidates affect the loss only by taking probability away from it.
-- Parameters move because of the **gradient** of that probability, not because the correct token is written into the weights.
+- Backpropagation computes **gradients of the loss with respect to parameters**. The optimiser uses them to update the weights.
+
+Cover the end of `A teddy bear` with paper. Looking only at A, you guess cute. Slide the paper one word to the right. Will you read your guess or the printed teddy?
+
+<div class="training-stages"><div><strong>What comes next as input?</strong>Teacher forcing feeds the printed teddy.</div><div><strong>How good was the guess?</strong>Cross-entropy uses the probability assigned to teddy.</div><div><strong>How do tokenizers compare?</strong>BPB spreads the total loss over the original bytes.</div></div>
 
 ## 2. One prediction: from logits to cross-entropy
 
@@ -39,7 +43,7 @@ Softmax turns arbitrary real-valued logits into probabilities that sum to 1:
 ```text
 p_i = exp(z_i) / Σ_j exp(z_j) - softmax 函数的数学表达式
 Σ exp(z) = 7.3891 + 2.7183 + 1.6487 + 1.0000 = 12.7561
-p = [0.5793, 0.2131, 0.1293, 0.0784]        sums to 1
+p ≈ [0.5793, 0.2131, 0.1293, 0.0784]        sums to 1 before rounding
 ```
 
 The real next word is teddy, so the loss at this position looks only at the first entry:
@@ -65,17 +69,16 @@ Softmax has another property worth remembering: adding the same constant to ever
 
 **Definition:** during training, the real previous token from the data is fed in as the input for the next prediction, even if the model just predicted something else.
 
-The sentence contrasts two ways of feeding the model. The training text is `A teddy bear`, and the goal is to learn to predict the next word at every position. Suppose the model leans towards cute after A:
+Switch to a new teaching distribution. Section 2 was a separate single-position example. Here and in section 5, suppose the model assigns teddy just 0.25 after A and favours cute. `[BOS]` marks the beginning and `[EOS]` the end.
 
-**Option 1: feed the prediction back (no teacher forcing)**
+**Option 1 — free generation**
 
 ```text
-step 1: input A           → model guesses cute (wrong) → cute is sampled
-step 2: input A cute      → model must predict bear
-step 3: input A cute bear → …
+step 1: input A           → suppose the model samples cute
+step 2: input A cute      → it could sample bear, dog or another token
 ```
 
-Every step's input contains the word the model itself picked on the previous round. One mistake, and every later position is trained on a wrong prefix.
+`A cute dog` is a perfectly plausible continuation. From cute onwards, however, the prefix differs from the training example.
 
 **Option 2: teacher forcing**
 
@@ -87,7 +90,7 @@ step 3: input A teddy bear → …
 
 The model guessed wrong, but the next step is still fed the real teddy — the wrong prediction is discarded, not fed back.
 
-The only difference between the two options is **what gets fed in**. Option 1 keeps training the model on its own mistakes: the training text contains no prefix "A cute bear", and early errors propagate all the way down. Option 2 makes every step's input the true value from the data.
+Here “wrong” just means the top prediction differs from the recorded token. Training can look up the target probability directly and skip sampling altogether.
 
 Note that the step where the model gives cute the higher probability still produces a loss (−ln p(teddy)) and still sends gradients back — teacher forcing does not change that step, only the next step's input. **Where the error is and how to fix it is the loss and gradient's job; what gets fed in is teacher forcing's job. The two are separate.**
 
@@ -102,40 +105,61 @@ targets:        A  teddy bear [EOS]
 
 “Forcing” does not mean skipping the learning or writing the right answer into the weights; the model still has to compute gradients from the loss.
 
-**Why do it this way?** If the model's own predictions were fed back, position 3 could not start until position 2 finished, so the whole sequence would train serially; and once an early prediction is wrong, every later position is learning "what comes after a wrong prefix". Teacher forcing lets all positions share one forward pass, so training parallelises and the gradient concentrates on "pick the right next word given the correct prefix".
+**Why is training faster this way?** Feeding a sampled token back requires waiting for it. The recorded text is already available. Shifting the targets by one lets each Transformer layer process positions in parallel. The numbered steps above are a reading aid.
 
 The price is that training and inference see different input distributions: at inference time the prefix comes from the model itself. This mismatch is what discussions of exposure bias are about; training on model samples can reduce some of it but does not automatically remove every error. RLHF, GRPO and on-policy distillation later in this lecture all continue training on prefixes the model generated itself, and can be read as partial answers to this problem.
 
 ## 4. The whole sentence is in the input — why is this not cheating?
 
-State the doubt first: the input `[BOS] A teddy bear` really does contain teddy and bear. The position that has to predict teddy is sitting right next to teddy itself in the input — is that not cheating?
+**A causal mask sets a reading boundary for each position.** Imagine a separate sheet of paper on each row covering everything to the right of the current token. At `A`, the paper covers `teddy bear`. At `teddy`, it covers only `bear`.
 
-It is not. The model does not predict from “the whole sentence”; it predicts from each position’s own representation, and those representations are computed under a mask so that they contain only the position itself and the ones before it:
+“Causal” means that only past and present inputs can influence the current prediction. The “mask” is a table of which positions each row can read.
+
+**Read across row 2.** The middle 4 columns are input positions. A ✓ means visible and a × means blocked. The last column gives the next token used for scoring.
+
+<div class="l3-figure-scroll"><table class="mask l3-causal"><thead><tr><th scope="col">At</th><th scope="col">[BOS]</th><th scope="col">A</th><th scope="col">teddy</th><th scope="col">bear</th><th scope="col">Target</th></tr></thead>
+<tbody>
+<tr><th scope="row">1 · [BOS]</th><td class="allowed">✓</td><td class="blocked">×</td><td class="blocked">×</td><td class="blocked">×</td><td>A</td></tr>
+<tr><th scope="row">2 · A</th><td class="allowed">✓</td><td class="allowed">✓</td><td class="blocked">×</td><td class="blocked">×</td><td>teddy</td></tr>
+<tr><th scope="row">3 · teddy</th><td class="allowed">✓</td><td class="allowed">✓</td><td class="allowed">✓</td><td class="blocked">×</td><td>bear</td></tr>
+<tr><th scope="row">4 · bear</th><td class="allowed">✓</td><td class="allowed">✓</td><td class="allowed">✓</td><td class="allowed">✓</td><td>[EOS]</td></tr>
+</tbody></table></div>
+
+**Why can a position read itself?** Row 2 reads `A` and predicts token 3, `teddy`. The one-position shift makes the current input safe to read. Each successive row can read one more position, forming a lower triangle of check marks.
+
+**How can a hidden `teddy` get a probability of 0.25?** Even with the next word covered, you can still guess a word from a dictionary. The mask blocks information from input position 3. The output layer still scores the entire vocabulary, including `teddy`. Training then uses the recorded text to look up the probability of the target and compute the loss.
+
+<details><summary>Optional · How do future positions get exactly 0 attention weight?</summary>
+<p>Self-attention scores input positions and uses softmax to decide how much information to take from each. Here are synthetic scores for row 2 in the order [BOS], A, teddy, bear.</p>
+<div class="math">Raw scores　[0, 0, 2, 1]<br>Mask future positions　[0, 0, −∞, −∞]<br>Exponentiate　[1, 1, 0, 0]<br>Divide by the sum of 2　[0.5, 0.5, 0, 0]</div>
+<p>Setting future scores to negative infinity (−∞) gives 0 after exponentiation. What if we set the scores directly to 0? Since exp(0) = 1, each position would receive 0.25 and leak the answer. These <strong>attention weights over input positions</strong> are computed separately from the output <strong>probabilities over vocabulary items</strong>.</p>
+</details>
+
+Teacher forcing supplies the recorded inputs for all rows. The causal mask limits what each row can read in every self-attention layer. This allows rows in the same layer to run in parallel. During free generation, the next token must be chosen before it can be read. Try another sentence in the [Lecture 1 causal masking diagram](mask.html).
+
+### Inspect one row at a time
+
+Select row 2 and predict which tokens are visible. Then move to row 3. The probabilities and token splits are synthetic, with spaces attached to following words. Muted cells are future inputs hidden from this row.
+
+<!-- lab:l3-prefix-step -->
+
+Row 2 assigns teddy only 0.25, costing about 1.3863 nats. Row 3 still sees the recorded teddy. **Row 2 scores teddy and row 3 uses teddy to predict bear.** The controls inspect slices of a single forward pass.
+
+For four input positions, hidden width 8 and a toy vocabulary of size 6, omit the batch dimension and bias.
 
 ```text
-position 1 (input [BOS])  representation = computed from [BOS]
-position 2 (input A)      representation = computed from [BOS], A
-position 3 (input teddy)  representation = computed from [BOS], A, teddy
-position 4 (input bear)   representation = computed from [BOS], A, teddy, bear
+hidden H      output W      logits Z
+  4 × 8    ×    8 × 6    →    4 × 6
+row-wise softmax              4 × 6
+gather each target            4 × 1
+take −ln, then average        one scalar
 ```
 
-What the **causal mask** does is this: when computing position 2’s representation, it keeps positions 3 and 4 out. Not “visible but not allowed” — those numbers simply take no part in position 2’s computation.
-
-<div class="l3-figure-scroll"><svg viewBox="0 0 520 244" role="img" aria-label="Causal mask matrix: each row may read only its own column and earlier ones, while future positions above the diagonal are blocked" style="width:100%;max-width:520px"><text x="260" y="18" fill="var(--ink)" font-size="12.5" text-anchor="middle" font-weight="600">Causal mask: row t may read only columns 1…t</text><text x="134" y="48" fill="var(--muted)" font-size="10.5" text-anchor="middle">1</text><text x="164" y="48" fill="var(--muted)" font-size="10.5" text-anchor="middle">2</text><text x="194" y="48" fill="var(--muted)" font-size="10.5" text-anchor="middle">3</text><text x="224" y="48" fill="var(--muted)" font-size="10.5" text-anchor="middle">4</text><text x="254" y="48" fill="var(--muted)" font-size="10.5" text-anchor="middle">5</text><text x="112" y="75" fill="var(--muted)" font-size="10.5" text-anchor="end">1</text><rect x="120" y="56" width="28" height="28" rx="3" fill="var(--accent)" stroke="var(--accent)"/><rect x="150" y="56" width="28" height="28" rx="3" fill="var(--soft)" stroke="var(--diagram-line)"/><rect x="180" y="56" width="28" height="28" rx="3" fill="var(--soft)" stroke="var(--diagram-line)"/><rect x="210" y="56" width="28" height="28" rx="3" fill="var(--soft)" stroke="var(--diagram-line)"/><rect x="240" y="56" width="28" height="28" rx="3" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="112" y="105" fill="var(--muted)" font-size="10.5" text-anchor="end">2</text><rect x="120" y="86" width="28" height="28" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="3 3"/><rect x="150" y="86" width="28" height="28" rx="3" fill="var(--accent)" stroke="var(--accent)"/><rect x="180" y="86" width="28" height="28" rx="3" fill="var(--soft)" stroke="var(--diagram-line)"/><rect x="210" y="86" width="28" height="28" rx="3" fill="var(--soft)" stroke="var(--diagram-line)"/><rect x="240" y="86" width="28" height="28" rx="3" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="112" y="135" fill="var(--muted)" font-size="10.5" text-anchor="end">3</text><rect x="120" y="116" width="28" height="28" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="3 3"/><rect x="150" y="116" width="28" height="28" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="3 3"/><rect x="180" y="116" width="28" height="28" rx="3" fill="var(--accent)" stroke="var(--accent)"/><rect x="210" y="116" width="28" height="28" rx="3" fill="var(--soft)" stroke="var(--diagram-line)"/><rect x="240" y="116" width="28" height="28" rx="3" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="112" y="165" fill="var(--muted)" font-size="10.5" text-anchor="end">4</text><rect x="120" y="146" width="28" height="28" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="3 3"/><rect x="150" y="146" width="28" height="28" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="3 3"/><rect x="180" y="146" width="28" height="28" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="3 3"/><rect x="210" y="146" width="28" height="28" rx="3" fill="var(--accent)" stroke="var(--accent)"/><rect x="240" y="146" width="28" height="28" rx="3" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="112" y="195" fill="var(--muted)" font-size="10.5" text-anchor="end">5</text><rect x="120" y="176" width="28" height="28" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="3 3"/><rect x="150" y="176" width="28" height="28" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="3 3"/><rect x="180" y="176" width="28" height="28" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="3 3"/><rect x="210" y="176" width="28" height="28" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="3 3"/><rect x="240" y="176" width="28" height="28" rx="3" fill="var(--accent)" stroke="var(--accent)"/><rect x="300" y="60" width="18" height="18" rx="3" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="326" y="74" fill="var(--muted)" font-size="10.5">readable (itself included)</text><rect x="300" y="92" width="18" height="18" rx="3" fill="var(--accent)" stroke="var(--accent)"/><text x="326" y="106" fill="var(--muted)" font-size="10.5">diagonal: predicts the next</text><rect x="300" y="124" width="18" height="18" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="3 3"/><text x="326" y="138" fill="var(--muted)" font-size="10.5">blocked: future tokens</text><text x="260" y="232" fill="var(--muted)" font-size="10.5" text-anchor="middle">the representation at t reads 1…t only, so many positions are scored in one parallel pass</text></svg></div>
-<p class="l3-figure-caption">Figure (teaching redraw): rows are predicting positions, columns are the inputs they may read; the blocked upper-right region is the future</p>
-
-| Position | Input | Representation contains | Prediction target |
-| --- | --- | --- | --- |
-| 1 | [BOS] | [BOS] | A |
-| 2 | A | [BOS], A | teddy |
-| 3 | teddy | [BOS], A, teddy | bear |
-| 4 | bear | [BOS], A, teddy, bear | [EOS] |
-
-Look at row 2: its target is teddy, but its representation contains only [BOS] and A — the number teddy took no part in any computation at position 2, so this is a genuine prediction, not a copy. Every row is the same: **the word being predicted is never inside the representation used to predict it.**
-
-This also explains why “parallel” from §3 holds: each position’s representation depends only on earlier positions, and during training those earlier positions are known (they are the data), so all positions can be computed in one pass and yield their losses together. At generation time this fails, because the next token has not been chosen yet and later positions’ inputs do not exist.
+Each row answers its own question. Normalise each row separately instead of applying one softmax across all 24 entries.
 
 ## 5. Where does cross-entropy come from?
+
+**Why call a single term cross-entropy?** In section 2 teddy comes first, so the target distribution is `q = [1, 0, 0, 0]`. This is a one-hot vector. Cross-entropy `H(q,p) = −Σ qᵢ ln pᵢ` weights each term by q. The last three weights vanish, leaving `−ln p(teddy)`. All candidates still affect the softmax denominator.
 
 Do not memorise the formula. Take a sequence x₁,…,x_T with model parameters θ and walk through four questions, each doing exactly one thing. The single-token cross-entropy `−ln p(real)` is already defined in [lecture 1 concept 7](basics.html#part-8); what is derived here is its form for a whole sequence.
 
@@ -228,7 +252,15 @@ How to read these four numbers:
 - The other three are +0.21, +0.13, +0.08: positive, so they are pushed down.
 - The four sum to 0: softmax requires the probabilities to total 1, so raising one forces the others down — probability is “moved”, not “created”.
 
-So the loss is one number, but the gradient gives every candidate a direction and a magnitude. After the update, teddy’s logit rises and the others fall, and on the next pass p(teddy) will be higher.
+**Supplementary calculation.** Temporarily treat the four logits as independent parameters. With learning rate 0.5 and unrounded gradients, take one step of `new z = old z − 0.5 × gradient`.
+
+```text
+new z ≈ [2.2104, 0.8935, 0.4354, −0.0392]
+after softmax, p(teddy) rises from 0.5793 to 0.6481
+this loss falls from 0.5460 to 0.4337
+```
+
+Real optimisers update shared weights. Gradients from many positions and samples interact, so a particular position’s loss can rise on any given step.
 
 ## 6. Bits per byte: comparing on a different denominator
 
@@ -251,12 +283,18 @@ Dividing by ln 2 at the end is a change of unit: cross-entropy uses the natural 
 <div class="l3-figure-scroll"><svg viewBox="0 0 520 226" role="img" aria-label="Byte normalisation: the same 10-byte text is cut into 4 or 2 tokens, so the mean token loss differs while the per-byte value is identical" style="width:100%;max-width:520px"><text x="260" y="18" fill="var(--ink)" font-size="12.5" text-anchor="middle" font-weight="600">One 10-byte text, two tokenization granularities</text><text x="112" y="58" fill="var(--muted)" font-size="11" text-anchor="end">bytes</text><rect x="120" y="40" width="28" height="26" rx="3" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><text x="134" y="58" fill="var(--ink)" font-size="10.5" text-anchor="middle">A</text><rect x="150" y="40" width="28" height="26" rx="3" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><text x="164" y="58" fill="var(--ink)" font-size="10.5" text-anchor="middle">·</text><rect x="180" y="40" width="28" height="26" rx="3" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><text x="194" y="58" fill="var(--ink)" font-size="10.5" text-anchor="middle">t</text><rect x="210" y="40" width="28" height="26" rx="3" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><text x="224" y="58" fill="var(--ink)" font-size="10.5" text-anchor="middle">e</text><rect x="240" y="40" width="28" height="26" rx="3" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><text x="254" y="58" fill="var(--ink)" font-size="10.5" text-anchor="middle">d</text><rect x="270" y="40" width="28" height="26" rx="3" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><text x="284" y="58" fill="var(--ink)" font-size="10.5" text-anchor="middle">d</text><rect x="300" y="40" width="28" height="26" rx="3" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><text x="314" y="58" fill="var(--ink)" font-size="10.5" text-anchor="middle">y</text><rect x="330" y="40" width="28" height="26" rx="3" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><text x="344" y="58" fill="var(--ink)" font-size="10.5" text-anchor="middle">·</text><rect x="360" y="40" width="28" height="26" rx="3" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><text x="374" y="58" fill="var(--ink)" font-size="10.5" text-anchor="middle">b</text><rect x="390" y="40" width="28" height="26" rx="3" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><text x="404" y="58" fill="var(--ink)" font-size="10.5" text-anchor="middle">e</text><text x="112" y="94" fill="var(--muted)" font-size="11" text-anchor="end">4 tokens</text><rect x="120" y="78" width="58" height="24" rx="4" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="149" y="94" fill="var(--ink)" font-size="10.5" text-anchor="middle">A</text><rect x="180" y="78" width="88" height="24" rx="4" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="224" y="94" fill="var(--ink)" font-size="10.5" text-anchor="middle">ted</text><rect x="270" y="78" width="88" height="24" rx="4" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="314" y="94" fill="var(--ink)" font-size="10.5" text-anchor="middle">dy</text><rect x="360" y="78" width="58" height="24" rx="4" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="389" y="94" fill="var(--ink)" font-size="10.5" text-anchor="middle">be</text><text x="112" y="128" fill="var(--muted)" font-size="11" text-anchor="end">2 tokens</text><rect x="120" y="112" width="148" height="24" rx="4" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="194" y="128" fill="var(--ink)" font-size="10.5" text-anchor="middle">A ted</text><rect x="270" y="112" width="148" height="24" rx="4" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="344" y="128" fill="var(--ink)" font-size="10.5" text-anchor="middle">dy be</text><text x="20" y="162" fill="var(--muted)" font-size="10.5">fine tokens: 2.9957 / 4 = 0.7489 nats/token</text><text x="20" y="182" fill="var(--muted)" font-size="10.5">coarse tokens: 2.9957 / 2 = 1.4979 nats/token</text><text x="260" y="212" fill="var(--accent)" font-size="11" text-anchor="middle" font-weight="600">divide by the same 10 bytes and ln2 → both give 0.4322 bits/byte</text></svg></div>
 <p class="l3-figure-caption">Figure (teaching redraw): one text, two tokenizations, comparable once divided by bytes</p>
 
-Walk through the §5 worked example: L_CE = 0.7489, T = 4, text is 10 bytes.
+### Count the raw bytes first
+
+Section 5 uses `A teddy bear`, which takes `1 + 1 + 5 + 1 + 4 = 12` UTF-8 bytes including two spaces. We score the end marker as in section 5, but neither `[BOS]` nor `[EOS]` contributes raw bytes. The score is `−log₂(0.05) ÷ 12 ≈ 0.3602` bits per byte. Character counts can differ from byte counts. The single Chinese character `熊` takes 3 UTF-8 bytes.
+
+### Isolate the effect of token count
+
+The diagram uses the first 10 bytes, `A teddy be`, with dots for spaces. For this separate comparison, assign both tokenizations total loss `−ln(0.05)` and score only the text tokens shown. We reuse the number deliberately. Changing tokenizers can also change total likelihood.
 
 ```text
-total loss    = 0.7489 × 4 = 2.9957 nats          ← step 1, mean × count
-per byte      = 2.9957 / 10 = 0.2996 nats/byte   ← step 2, switch to bytes
-in bits       = 0.2996 / ln 2 ≈ 0.4322 bits/byte
+total loss    = (−ln 0.05 / 4) × 4 ≈ 2.9957 nats
+per byte      = −ln 0.05 / 10 ≈ 0.2996 nats/byte
+in bits       = −ln 0.05 / (10 × ln 2) ≈ 0.4322 bits/byte
 ```
 
 Switch tokenizer: the same 10-byte text is cut into only 2 tokens, with the total likelihood unchanged (total loss still 2.9957).
@@ -280,8 +318,10 @@ The next chapter covers how corpora are concatenated or packed and whether cross
 
 ## Check your understanding
 
-<details><summary>The position that predicts teddy has teddy right there in the input — why is that not cheating?</summary><p>Because that position’s representation is computed only from [BOS] and A; the number teddy takes no part in its computation. Its input does contain teddy, but the mask keeps teddy out while the representation is being computed, so it can only guess from the prefix.</p></details>
-<details><summary>The whole sentence is in the training input — can every position see the future?</summary><p>No. The causal mask limits what each position can read, and the targets are built by shifting one place. What is parallel is the computation at different positions, not the removal of the causal condition.</p></details>
+<details><summary>If cute is the top prediction, how can training score teddy?</summary><p>Softmax assigns a probability to every candidate. Look up the entry for teddy without having to sample it.</p></details>
+<details><summary>After multiplying the mean by the token count, why divide by ln 2?</summary><p>Multiplication undoes averaging. Natural logarithms give nats, so divide by ln 2 to convert to bits. If the original logarithm was base 2, skip this conversion.</p></details>
+
+<details><summary>Replace A teddy bear with A cute dog. Do the prediction and loss at row 2 both change?</summary><p>Hold the weights fixed, disable randomness and use the same toy tokenization. Row 2 still sees only [BOS] and A, so its entire vocabulary distribution stays the same. The target changes from teddy to cute, so the loss changes from −ln p(teddy) to −ln p(cute). In this example cute has higher probability, so the loss decreases.</p></details>
 <details><summary>Why might model A have a lower CE/token without compressing the same text better?</summary><p>Tokenizer granularity changes the denominator. Control the data and the scoring convention, then look at total negative log-likelihood or a per-byte normalised metric.</p></details>
 <details><summary>The loss is one number — why can different candidates move in different directions?</summary><p>Because backpropagation yields the partial derivative p−onehot for each logit: the correct token is raised while the others are lowered in proportion to their probability. A scalar loss and per-candidate gradients are not in conflict.</p></details>
 <details><summary>What does teacher forcing cost?</summary><p>Training always sees the correct prefix; inference sees a prefix the model produced itself. That distribution gap is where the exposure-bias discussion starts, and training on samples is only one way to soften it.</p></details>

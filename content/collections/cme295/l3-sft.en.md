@@ -17,11 +17,19 @@ SFT = Supervised Fine-Tuning, PDF pages 41–52.
 
 First, a scene. You have a pretrained model; you ask it "explain what a gradient is in one sentence", and it continues into an encyclopaedic paragraph that contains the word "gradient" — that is what it learned to do: keep writing from where the text left off. But you want a one-sentence explanation.
 
-How? Prepare a few hundred samples of the form "(question → one-sentence answer)" and let the model learn from them. That is SFT.
+Pair questions with one-sentence answers and train on those demonstrations. The number needed depends on the starting model, task and data quality.
 
 **Definition:** show the model "here is the input, here is the expected output" and update the weights under supervision so the behaviour matches. Using instruction–answer data for SFT is often called instruction tuning.
 
 **Why it is needed:** pretraining is good at continuing a text distribution, but users usually want the model to follow a request and answer it.
+
+### What does a good demonstration include?
+
+Recall the [toy records](l3-data.html). “How old is the bear?” alone lacks the necessary information. Supply evidence and specify the output in this teaching example.
+
+<div class="training-stages"><div><strong>Give evidence</strong>The bear was born on June 1, 2020.</div><div><strong>Give instructions</strong>How old is it on June 1, 2025? Give only the number and unit.</div><div><strong>Demonstrate</strong>5 years</div></div>
+
+Change the birth year to 2021 and the answer should become “4 years”. Ask for a calculation and the demonstration should include it. These variations test whether the model follows the conditions.
 
 ## 2. What SFT shares with pretraining, and where it differs
 
@@ -59,7 +67,22 @@ The lecture discusses this response-only loss; other engineering recipes may als
 
 Walk through this example from start to finish; the next section on gradients comes back to it.
 
-So that every token can be shown separately in the figure, the prompt is deliberately cut into three short Chinese phrases and the answer into three tokens. A real tokenizer would cut differently, but the arithmetic is the same.
+The figure abbreviates the prompt to `explain / bear / 's age`, omitting the record and role markers. It splits the answer into `5 / years / [EOS]`. The shortened prompt alone cannot establish the age. These splits and probabilities are synthetic.
+
+### Which row predicts the first answer token?
+
+Recall the [one-token shift in pretraining](l3-pretraining.html). Put `[BOS]` at the start of the inputs. Read each column vertically to see the latest input and the next target.
+
+```text
+Row       1        2        3       4        5      6
+Input   [BOS]   explain    bear    's age    5    years
+Target  explain   bear    's age     5     years  [EOS]
+Score     0        0        0       1        1      1
+```
+
+Row 3 reads “bear” and predicts the prompt token “'s age”, so we skip its loss. **Row 4 reads the last prompt token and predicts “5”. Scoring starts here.** Once the model reads “5” in row 5, it predicts “years”. The mask follows the targets.
+
+With vocabulary size V and the batch dimension omitted, logits have shape `6 × V`. Gather the six target probabilities. A six-entry mask selects the terms to average.
 
 Take the sequence in the figure above and suppose the model assigns these probabilities to the real tokens at the six positions:
 
@@ -76,12 +99,28 @@ These probabilities come from different positions’ distributions, so this colu
 
 <!-- lab:l3-loss-mask -->
 
-Look at the last three rows only (the answer): `(0.6931 + 0.2231 + 0.1054) / 3 ≈ 0.3406`.
+Score the last three rows using the original probabilities and round only at the end. `−ln(0.50 × 0.80 × 0.90) ÷ 3 ≈ 0.3406`.
 Scoring all six rows: `(2.3026 + 1.6094 + 1.3863 + 0.6931 + 0.2231 + 0.1054) / 6 ≈ 1.0533`.
 
-Notice the three prompt rows have visibly larger losses — “explain / bear / 's age” is whatever the user happened to type, and the model cannot be expected to guess it. That is exactly the argument for response-only loss: **how the user words things is not what the model should learn**; putting it in the loss would only teach the model to imitate the user’s phrasing.
+Prompt losses happen to be higher in this example and could be lower in another. Response-only scoring focuses direct supervision on what the assistant should write.
 
 The two losses average over different target sets with different denominators, so the smaller number does not mean the better model.
+
+### Find the bug that lowers the loss
+
+Keep the six probabilities fixed and move the scoring boundary one row earlier or later. Which setting skips the age? Inspect the highlighted targets before comparing means.
+
+<!-- lab:l3-sft-boundary -->
+
+| First scored row | What receives supervision | Mean loss |
+| --- | --- | ---: |
+| Row 3, early | Includes the prompt ending “'s age” | 0.6020 |
+| Row 4, aligned | Number, unit and end marker | 0.3406 |
+| Row 5, late | Unit and end marker only | 0.1643 |
+
+The lowest loss skips the number we care about. Print the first and last scored targets when checking a training example and compare them with the intended answer boundaries.
+
+**Check the denominator too.** With mask `mᵢ` and term `ℓᵢ`, the active-token average is `L = Σ(mᵢ × ℓᵢ) / Σmᵢ`. The answer terms sum to about 1.0217. Zeroing the prompt terms but dividing by 6 gives 0.1703 and halves the gradient. If truncation leaves only prompt tokens, the denominator is zero. Rebuild or skip that sample.
 
 ## 4. The prompt is not scored — where do the gradients go?
 
@@ -104,14 +143,26 @@ Both routes involve parameters. In a Transformer every position passes through t
 Walk the path with position 4. Its loss is −ln 0.5 = 0.693. What backpropagation asks is: “if each parameter moves a tiny bit, how does this 0.693 change?”
 
 ```text
-parameters next to the position-4 logits  → directly affect p("5"); gradient exists
-hidden representation at position 4       → the logits come from it; one layer up, gradient exists
-attention weights                         → change them and you change “what was read”; gradient exists
-representations at positions 1, 2, 3       → what was read; changing them also changes “what was read”; gradient exists
-parameters that build positions 1, 2, 3   → exactly the shared weights mentioned above
+Loss for predicting “5”
+  ↓ through the output head
+Hidden state of “'s age” in row 4
+  ↓ through residual connections and attention
+Earlier-layer prompt states in rows 2, 3 and 4
+  ↓
+Trainable parameters producing those states
 ```
 
-So “the prompt is not scored” does not mean “the prompt’s parameters are not updated”. Not scored only means the −ln p at positions 1, 2, 3 themselves stays out of the loss; but the representations they produce are used by position 4, and position 4’s loss flows back along the “used” line.
+The excluded **targets** are in rows 1, 2 and 3. The prompt **inputs** are in rows 2, 3 and 4. This distinction explains why gradients can reach prompt representations.
+
+### A worked update to a weight that reads the prompt
+
+Use a toy binary classifier. A prompt feature `h = 1` and a trainable weight w give probability `p = σ(w × h)` for “5”. Assume the other two terms are independent of w to isolate this path.
+
+1. Initially `w = 0` and `p = 0.5`. The derivative of the single loss for “5” with respect to w is `(p − 1) × h = −0.5`.
+2. Average over three answer targets to get `∂L/∂w = −0.5 ÷ 3 ≈ −0.1667`.
+3. With a teaching learning rate of 1, w moves from 0 to about 0.1667 and p rises from 0.5 to about 0.5416.
+
+The model learns to use a prompt feature even though predicting prompt text receives no direct supervision. Real shared weights often affect multiple positions.
 
 ### Two masks that must not be confused
 
@@ -129,7 +180,7 @@ In one line: the attention mask controls “what can be seen”, the loss mask c
 
 So the optimiser does not update only the rows that emit the answer. With full-parameter SFT, every trainable weight that took part in the computation may receive a gradient; with LoRA, only the designated incremental parameters are trainable.
 
-## 5. The longer the prompt, the less of the compute is scored
+## 5. How does prompt length affect the scored share?
 
 Response-only loss has a direct consequence: the forward pass processes every token, but only the answer positions produce loss terms.
 
@@ -137,9 +188,9 @@ Response-only loss has a direct consequence: the forward pass processes every to
 
 This does not mean long prompts cannot be trained. It means:
 
-- Long-document Q&A SFT samples have low compute efficiency, so **the same budget buys less supervision signal**.
-- Such tasks are often better served by RAG, which puts the long document in the inference-time context, while SFT is spent on answer style and format.
-- If you do train on them, common moves are truncating the prompt, raising the answer share, or packing so that fewer positions are padding.
+- The scored share counts targets. It cannot directly measure compute or educational value. A short answer may require reading the entire record.
+- Preserve evidence when teaching cross-document reasoning. Truncating the start could remove the birth date and leave an impossible age question.
+- For changing records, RAG can supply fresh evidence while SFT teaches how to use it. Packing reduces padding without lengthening individual answers.
 
 ## 6. What makes SFT data high quality?
 
@@ -152,7 +203,7 @@ High quality does not mean large volume. The lecture lists human conversations, 
 
 **Is the style consistent?**
 
-- Consistent style. Half terse, half verbose — what the model learns is “random”.
+- Match style to instructions. “Give only the age” and “explain your calculation” can call for different lengths. Check for conflicting demonstrations under identical instructions.
 - Length matched to the task. Demonstrating only very long explanations hurts tasks that need short answers.
 
 **Is the data clean?**
@@ -183,7 +234,7 @@ Which one to use? It depends on what you are missing:
 | the prompt is written but the model still misses the point every time | SFT | the behaviour pattern has to be trained into the weights |
 | the model lacks overall ability in a domain | mid-training or continued pretraining | a handful of samples is not enough; it takes a batch of data |
 
-A sensible order to try: prompting first (cheapest), then RAG (an information problem), and only then SFT (most expensive, hardest to roll back).
+Try prompting to clarify the task, then choose retrieval or tuning based on the failure. If training is needed, [LoRA](l3-lora.html) covers which parameters to update.
 
 <div class="l3-figure-scroll"><svg viewBox="0 0 520 156" role="img" aria-label="Comparison: prompting and RAG change the context while weights stay fixed; SFT changes the weights" style="width:100%;max-width:520px"><text x="260" y="18" fill="var(--ink)" font-size="12.5" text-anchor="middle" font-weight="600">Three levers: change the context, or change the weights?</text><rect x="20" y="38" width="146" height="78" rx="6" fill="var(--card)" stroke="var(--diagram-line)"/><text x="93" y="60" fill="var(--ink)" font-size="10.5" text-anchor="middle" font-weight="600">prompting</text><text x="93" y="80" fill="var(--muted)" font-size="9.5" text-anchor="middle">system prompt, few-shot</text><text x="93" y="98" fill="var(--muted)" font-size="9.5" text-anchor="middle" font-weight="600">weights unchanged</text><rect x="186" y="38" width="146" height="78" rx="6" fill="var(--card)" stroke="var(--diagram-line)"/><text x="259" y="60" fill="var(--ink)" font-size="10.5" text-anchor="middle" font-weight="600">RAG</text><text x="259" y="80" fill="var(--muted)" font-size="9.5" text-anchor="middle">retrieved text in context</text><text x="259" y="98" fill="var(--muted)" font-size="9.5" text-anchor="middle" font-weight="600">weights unchanged</text><rect x="352" y="38" width="146" height="78" rx="6" fill="var(--soft)" stroke="var(--accent)"/><text x="425" y="60" fill="var(--accent)" font-size="10.5" text-anchor="middle" font-weight="600">SFT</text><text x="425" y="80" fill="var(--muted)" font-size="9.5" text-anchor="middle">train on demonstrations</text><text x="425" y="98" fill="var(--accent)" font-size="9.5" text-anchor="middle" font-weight="600">weights change</text><text x="260" y="142" fill="var(--muted)" font-size="10" text-anchor="middle">context changes take effect at once and are reversible; weight changes persist and need training and versioning</text></svg></div>
 <p class="l3-figure-caption">Figure (teaching redraw): the first two change only the context; SFT changes the weights</p>
@@ -191,6 +242,9 @@ A sensible order to try: prompting first (cheapest), then RAG (an information pr
 The boundary between mid-training and SFT is not fixed — both are “changing weights with data”; the difference is mainly scale and goal (domain knowledge vs answering behaviour), and the names depend on the recipe.
 
 ## Check your understanding
+
+<details><summary>Does the row reading “5” still predict “5”?</summary><p>It predicts “years”. The previous row, reading “'s age”, predicts “5”.</p></details>
+<details><summary>Why does “5” remain in the input if scoring starts one row late?</summary><p>The recorded input is unchanged. The model still practises writing “years” after 5 but loses the direct loss term for predicting 5.</p></details>
 
 <details><summary>If prompt tokens are not scored, are their embeddings never updated?</summary><p>They can still be updated. The answer positions depend on the prompt representations through attention, so gradients may flow back along that path. Any trainable parameter involved may move.</p></details>
 <details><summary>Why is ranking models by full-text CE versus answer CE unreasonable?</summary><p>They average over different target sets and different denominators, and the prompt itself may be easier or harder. Comparing models requires fixing the scored set and the data.</p></details>

@@ -20,6 +20,32 @@ export function dpoPair(policy, reference, beta = 0.5) {
   const margin = beta * (Math.log(policy[0] / reference[0]) - Math.log(policy[1] / reference[1]));
   return { margin, loss: Math.log1p(Math.exp(-margin)) };
 }
+export function loraForward(input) {
+  const down=[[1,-1,0,0]];
+  const up=[[.2],[.4],[.6],[-.1]];
+  const compressed=matmul(down,input.map(value=>[value]));
+  const change=matmul(up,compressed).flat();
+  return {coefficient:compressed[0][0],change,output:input.map((value,index)=>value+change[index])};
+}
+export function preferenceVote(aVotes,cVotes,ties) {
+  const total = aVotes+cVotes+ties;
+  const chosen = aVotes>total/2 ? 'A' : cVotes>total/2 ? 'C' : null;
+  return {total,chosen,rejected:chosen ? (chosen==='A'?'C':'A') : null};
+}
+export function verifierCases() {
+  const answers = [
+    {choice:'Polar', mentionsPolar:true, minutes:30},
+    {choice:'Polar', mentionsPolar:true, minutes:20},
+    {choice:'Panda', mentionsPolar:true},
+    {choice:'Brown', mentionsPolar:false},
+  ];
+  const checks = [
+    answer=>answer.mentionsPolar,
+    answer=>answer.choice==='Polar',
+    answer=>answer.choice==='Polar' && answer.minutes===15+15,
+  ];
+  return checks.map(check=>answers.map(answer=>Number(check(answer))));
+}
 export function groupAdvantages(rewards) {
   const mean = rewards.reduce((a,b) => a+b,0) / rewards.length;
   const std = Math.sqrt(rewards.reduce((sum,r) => sum+(r-mean)**2,0) / rewards.length);
@@ -44,13 +70,20 @@ export function bestFitDecreasing(lengths, capacity) {
 }
 export const lossExample = { tokens: ['解释','熊','的年龄','5','岁','[EOS]'], probabilities: [.1,.2,.25,.5,.8,.9], responseMask: [0,0,0,1,1,1] };
 // BPB 对照：同一段 10 字节文本，用两种分词粒度切，第三个是更差模型。
-const baseTotalNll = -Math.log(.5 * .25 * .8 * .5);
+export const prefixTokens = ['[BOS]','A','teddy','bear','[EOS]'];
+export const targetProbabilities = [.5,.25,.8,.5];
+const baseTotalNll = meanNll(targetProbabilities)*targetProbabilities.length;
 export const bpbCases = [
   { tokens: 4, bytes: 10, totalNll: baseTotalNll },
   { tokens: 2, bytes: 10, totalNll: baseTotalNll },
   { tokens: 8, bytes: 10, totalNll: 3.6 },
 ];
 // 配比的分母：文件数占比 × 平均长度 = 训练权重。
+export function contextEvidence(size) {
+  const sections=Array.from({length:9},(_,index)=>index+1);
+  const visible=sections.slice(-size);
+  return {sections,visible,stage:visible.includes(2)?2:visible.includes(6)?1:0};
+}
 export function tokenShares(fileShares, relativeLengths) {
   if (fileShares.length !== relativeLengths.length || !fileShares.length) throw new Error('Share and length lists must match');
   if (fileShares.some(s => !(s > 0)) || relativeLengths.some(l => !(l > 0))) throw new Error('Positive shares and lengths required');
@@ -84,15 +117,36 @@ const labStrings = {
     excluded: '不参与平均',
     lossNote: (count, value) => `活动位置 ${count} 个，平均损失 <strong>${value}</strong>。概率来自同一次假设前向；改变 loss mask 不会让提示从注意力输入中消失。`,
     gapTitle: '实验：奖励分差怎样影响成对偏好概率？',
+    tradeTitle: '实验：改变 β，哪种策略更划算？',
+    ratioTitle: '实验：A 的概率下降，DPO 损失也能下降吗？',
+    ratioOptions: ['A 升 B 降','两者都升','两者都降'],
+    ratioLoss: '损失',
+    tradeHead: ['生成 A', '平均奖励', '代价 β × KL', '目标 J'],
     gapOptions: ['分差 −1', '分差 0', '分差 2'],
     gapNote: value => `若人类标签是 w 优于 l，成对负对数损失 <strong>${value}</strong>。分差越符合这个标签，损失越低；绝对分数平移不改变概率。`,
     groupTitle: '实验：同一道题，一组回答的相对表现',
+    verifierTitle: '实验：只换判分规则，哪条回答会被奖励？',
+    voteTitle: '实验：五张选票能组成一条偏好对吗？',
+    rankTitle: '实验：一个投影层需要训练多少参数？',
+    rankCount: '可训练参数',
+    rankRatio: '占原矩阵',
+    vectorTitle: '实验：同一组 A、B，换输入会怎样？',
+    vectorOptions: ['前两项递减','前两项相等','前两项递增'],
+    vectorLabels: ['基础输出 W₀x','增量 B(Ax)','最终输出 y'],
+    voteOptions: ['优先具体','优先简洁','意见分歧'],
+    voteTie: '判平',
+    voteReview: '待复核，暂不生成偏好对',
+    verifierOptions: ['全文搜 Polar','只看最终选择','再核对依据'],
+    verifierHead: ['编号','奖励','组内优势'],
     groupOptions: ['有对有错', '全部正确', '全部错误'],
-    groupHead: ['回答', '可验证奖励', '标准化组内优势（教学约定）'],
+    groupHead: ['回答', '奖励', '标准化优势'],
     answer: i => `回答 ${i + 1}`,
     groupNote: (mean, std, hasStd) => `组均值 ${mean}，总体标准差 ${std}。${hasStd ? '正确回答相对更好，错误回答相对更差。' : '组内没有差异，本演示将优势置 0，不能靠组内比较分出优劣。'}真实算法还包括概率比、裁剪与可能的 KL 项；这不是完整 GRPO 更新公式。`,
     bpbTitle: '实验：换一个分母，结论会不会变？',
-    bpbOptions: ['基线：4 token', '同一模型，粗分词：2 token', '更差模型，细分词：8 token'],
+    bpbOptions: ['基线：4 token', '总损失相同：2 token', '总损失更高：8 token'],
+    prefixTitle: '实验：这一行能读到什么，又在预测谁？',
+    prefixRow: '第 〇 行',
+    prefixLabels: ['输入可见范围','下一目标','目标概率','损失（nats）'],
     bpbHead: ['整段 NLL（nats）', 'token 数', '字节数', 'nats/token', 'BPB'],
     bpbNotes: [
       (ce, bpb) => `平均损失 ${ce} nats/token，BPB ${bpb}。这是后面两栏的对照基线。`,
@@ -103,19 +157,27 @@ const labStrings = {
     mixOptions: ['平均长度相同', '代码长 2 倍', '代码长 4 倍'],
     mixHead: ['来源', '文件数占比', '平均长度', '文件×长度', 'token 占比'],
     mixRows: ['网页', '代码'],
+    windowTitle: '实验：保留多少段，才有足够证据？',
+    windowOptions: ['末尾 3 段','末尾 6 段','全部 9 段'],
+    evidence: ['第 2 段 · 蓝标对应 Polar','第 6 段 · 蓝标通过检查','第 9 段 · 哪只玩偶通过？'],
+    missing: number=>`第 ${number} 段 · 窗口外`,
+    verdicts: ['缺少检查结果和代号表','知道蓝标通过，缺少代号表','证据齐全，可推出 Polar'],
     mixTotal: '合计',
     mixNotes: [
       (code) => `平均长度相同时两个分母一致，代码占 ${code} token。这时说“占 30%”不会歧义。`,
       (code) => `代码平均长度是网页的 2 倍，于是 30% 的文件变成 ${code} 的 token。同一句“代码占 30%”，两种读法对应不同的训练数据。`,
       (code) => `代码长 4 倍时，30% 的文件占到 ${code} 的 token。要控制 token 配比就必须按 token 计数，不能按文件数。`,
     ],
-    promptTitle: '实验：提示越长，算力花在哪？',
+    boundaryTitle: '实验：计分起点错一行会怎样？',
+    boundaryOptions: ['提前一行','正确对齐','推迟一行'],
+    boundarySummary: (count,loss)=>`计分目标 ${count} 个 · 平均损失 ${loss}`,
+    promptTitle: '实验：提示变长，计分占比怎么变？',
     promptOptions: ['短问答：提示 50', '中等：提示 500', '长文档：提示 4000'],
     promptHead: ['提示 token', '回答 token', '总 token', '计分占比'],
     promptNotes: [
-      (share) => `只有 ${share} 的 token 参与损失，大部分算力用在要学习的位置上。`,
-      (share, total) => `前向要处理全部 ${total} 个 token，但只有 ${share} 产生损失项。提示已经开始主导计算量。`,
-      (share, total) => `长文档问答只有 ${share} 的 token 计分。前向仍要读完全部 ${total} 个 token，算力主要花在“读”而不是“学”。`,
+      (share) => `回答占 ${share}，多数目标都计分。`,
+      (share, total) => `共有 ${total} 个 token，回答长度不变，计分占比降到 ${share}。`,
+      (share, total) => `共 ${total} 个 token，只有 ${share} 计分。回答仍然可以依赖长提示中的证据。`,
     ],
   },
   en: {
@@ -126,15 +188,36 @@ const labStrings = {
     excluded: 'not averaged',
     lossNote: (count, value) => `${count} active positions, mean loss <strong>${value}</strong>. The probabilities come from one hypothetical forward pass; changing the loss mask does not remove the prompt from the attention input.`,
     gapTitle: 'Lab: how does a reward gap change the pairwise preference probability?',
+    tradeTitle: 'Lab: which policy wins as β changes?',
+    ratioTitle: 'Lab: can A become less likely while DPO loss falls?',
+    ratioOptions: ['A up, B down','Both rise','Both fall'],
+    ratioLoss: 'Loss',
+    tradeHead: ['P(A)', 'Reward', 'Cost β × KL', 'Objective J'],
     gapOptions: ['gap −1', 'gap 0', 'gap 2'],
     gapNote: value => `If the human label says w is better than l, the pairwise negative log-loss is <strong>${value}</strong>. The better the gap matches the label, the lower the loss; shifting both scores leaves the probability unchanged.`,
     groupTitle: 'Lab: one problem, the relative performance of a group of answers',
+    verifierTitle: 'Lab: who gets rewarded when the check changes?',
+    voteTitle: 'Lab: do five votes yield a preference pair?',
+    rankTitle: 'Lab: how many trainable parameters in one projection?',
+    rankCount: 'Trainable',
+    rankRatio: 'Share of original',
+    vectorTitle: 'Lab: keep A and B fixed and change the input',
+    vectorOptions: ['First > second','First = second','First < second'],
+    vectorLabels: ['Base W₀x','Change B(Ax)','Output y'],
+    voteOptions: ['Specificity first','Brevity first','Split decision'],
+    voteTie: 'Tie',
+    voteReview: 'Review votes before forming a pair',
+    verifierOptions: ['Find Polar anywhere','Final choice only','Check reasons too'],
+    verifierHead: ['ID','Reward','Advantage'],
     groupOptions: ['some right, some wrong', 'all correct', 'all wrong'],
-    groupHead: ['answer', 'verifiable reward', 'standardised within-group advantage (teaching convention)'],
+    groupHead: ['Answer', 'Reward', 'Standardised advantage'],
     answer: i => `answer ${i + 1}`,
     groupNote: (mean, std, hasStd) => `group mean ${mean}, population standard deviation ${std}. ${hasStd ? 'Correct answers rank relatively better and wrong ones relatively worse.' : 'There is no variation inside the group, so this demo sets the advantage to 0; within-group comparison cannot separate them.'} A real algorithm also includes probability ratios, clipping and possibly a KL term; this is not the full GRPO update.`,
     bpbTitle: 'Lab: change the denominator — does the conclusion change?',
-    bpbOptions: ['baseline: 4 tokens', 'same model, coarser tokens: 2', 'worse model, finer tokens: 8'],
+    bpbOptions: ['Baseline: 4 tokens', 'Same total loss: 2 tokens', 'Higher total loss: 8 tokens'],
+    prefixTitle: 'Lab: what can this row read and predict?',
+    prefixRow: 'Row 〇',
+    prefixLabels: ['Visible input','Next target','Probability','Loss (nats)'],
     bpbHead: ['total NLL (nats)', 'tokens', 'bytes', 'nats/token', 'BPB'],
     bpbNotes: [
       (ce, bpb) => `mean loss ${ce} nats/token, BPB ${bpb}. This is the baseline the next two panels compare against.`,
@@ -145,19 +228,27 @@ const labStrings = {
     mixOptions: ['same mean length', 'code 2× longer', 'code 4× longer'],
     mixHead: ['source', 'file share', 'mean length', 'files×length', 'token share'],
     mixRows: ['web', 'code'],
+    windowTitle: 'Lab: how much context gives enough evidence?',
+    windowOptions: ['Last 3','Last 6','All 9'],
+    evidence: ['2 · Blue means Polar','6 · Blue passed inspection','9 · Which toy passed?'],
+    missing: number=>`${number} · Outside the window`,
+    verdicts: ['Missing result and mapping','Blue passed, but the mapping is missing','Enough evidence to infer Polar'],
     mixTotal: 'total',
     mixNotes: [
       (code) => `With equal lengths both denominators agree and code is ${code} of the tokens. Saying “30%” is unambiguous here.`,
       (code) => `Code documents are twice as long, so 30% of files become ${code} of tokens. “30% code” can mean two very different training sets.`,
       (code) => `At 4× the length, 30% of files become ${code} of tokens. To control the token mixture you must count tokens, not files.`,
     ],
-    promptTitle: 'Lab: the longer the prompt, the less of the compute is scored',
+    boundaryTitle: 'Lab: what if scoring starts one row off?',
+    boundaryOptions: ['One early','Aligned','One late'],
+    boundarySummary: (count,loss)=>`Scored targets ${count} · Mean loss ${loss}`,
+    promptTitle: 'Lab: how does prompt length affect the scored share?',
     promptOptions: ['short Q&A: prompt 50', 'medium: prompt 500', 'long document: prompt 4000'],
     promptHead: ['prompt tokens', 'answer tokens', 'total tokens', 'scored share'],
     promptNotes: [
-      (share) => `Only ${share} of the tokens enter the loss, so most of the compute lands where the model is meant to learn.`,
-      (share, total) => `The forward pass handles all ${total} tokens, but only ${share} produce a loss term. The prompt now dominates the compute.`,
-      (share, total) => `Long-document Q&A scores just ${share} of the tokens. The forward pass still reads all ${total} tokens, so the compute goes into reading rather than learning.`,
+      (share) => `The answer accounts for ${share}, so most targets are scored.`,
+      (share, total) => `With ${total} tokens and the same answer length, the scored share drops to ${share}.`,
+      (share, total) => `Only ${share} of ${total} tokens are scored. The answer can still depend on evidence in the long prompt.`,
     ],
   },
 };
@@ -167,6 +258,38 @@ function lab(name, labels, panels, selected = 0) {
 }
 export function renderLecture3Lab(name, lang = 'zh') {
   const S = labStrings[lang] ?? labStrings.zh;
+  if (name==='dpo-ratio') {
+    const reference = [0.2,0.2];
+    const panels = [[0.4,0.1],[0.3,0.3],[0.15,0.05]].map(policy=>{
+      const {margin,loss} = dpoPair(policy,reference);
+      const [chosen,rejected] = policy;
+      return `<div class="flow"><span class="chip">A ${chosen*100}% · B ${rejected*100}%</span><span class="arrow">→</span><span class="chip">A/B = ${Number((chosen/rejected).toFixed(4))}</span><span class="arrow">→</span><span class="chip">${S.ratioLoss} ${f(loss)}</span></div><p>m = ${f(margin)} · σ(m) = ${f(sigmoid(margin))}</p>`;
+    });
+    return lab(name,{title:S.ratioTitle,options:S.ratioOptions},panels);
+  }
+  if (name==='kl-tradeoff') {
+    const budgets = [0, 0.5, 2];
+    const header = S.tradeHead.map(label=>`<th>${label}</th>`).join('');
+    const panels = budgets.map(beta=>{
+      const rows = [0.5, 0.8].map(probability=>{
+        const cost = beta * klDivergence([probability,1-probability],[0.5,0.5]);
+        return `<tr><th>${probability*100}%</th><td>${probability}</td><td>${f(cost)}</td><td><strong>${f(probability-cost)}</strong></td></tr>`;
+      });
+      return `<table><thead><tr>${header}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
+    });
+    return lab(name,{title:S.tradeTitle,options:budgets.map(beta=>`β = ${beta}`)},panels,1);
+  }
+  if (name==='sft-boundary') {
+    const {probabilities,responseMask}=lossExample;
+    const panels=[-1,0,1].map(offset=>{
+      const start=responseMask.indexOf(1)+offset;
+      const mask=probabilities.map((_,index)=>Number(index>=start));
+      const targets=S.lossTokens.map((token,index)=>`<span class="${mask[index]?'scored':'ignored'}">${token}<br>${mask[index]}</span>`).join('');
+      const count=mask.reduce((sum,active)=>sum+active,0);
+      return `<div class="l3-targets">${targets}</div><p>${S.boundarySummary(count,f(meanNll(probabilities,mask)))}</p>`;
+    });
+    return lab(name,{title:S.boundaryTitle,options:S.boundaryOptions},panels,1);
+  }
   if (name==='loss-mask') {
     const {probabilities,responseMask}=lossExample;
     const tokens=S.lossTokens;
@@ -175,6 +298,17 @@ export function renderLecture3Lab(name, lang = 'zh') {
   if (name==='preference-gap') {
     return lab('preference-gap',{title:S.gapTitle,options:S.gapOptions},[-1,0,2].map(gap=>{const r=rewardPair(gap,0);return `<div class="flow"><span class="chip">r_w−r_l = ${gap}</span><span class="arrow">→ sigmoid →</span><span class="chip">P(w≻l) = ${f(r.probability)}</span></div><p>${S.gapNote(f(r.loss))}</p>`;}),1);
   }
+  if (name==='prefix-step') {
+    const inputs=prefixTokens.slice(0,-1);
+    const options=inputs.map((token,index)=>S.prefixRow.replace('〇',index+1));
+    const panels=targetProbabilities.map((probability,row)=>{
+      const cells=inputs.map((token,index)=>`<span class="${index>row?'masked':index===row?'current':'visible'}">${index>row?'•••':token}</span>`).join('');
+      const values=[prefixTokens[row+1],probability,f(-Math.log(probability))];
+      const stats=values.map((value,index)=>`<div>${S.prefixLabels[index+1]}<strong>${value}</strong></div>`).join('');
+      return `<div class="l3-prefix">${S.prefixLabels[0]}<div>${cells}</div><div>${stats}</div></div>`;
+    });
+    return lab(name,{title:S.prefixTitle,options},panels,1);
+  }
   if (name==='bpb-normalize') {
     const num = v => Number.isInteger(v) ? String(v) : f(v);
     return lab('bpb-normalize',{title:S.bpbTitle,options:S.bpbOptions},bpbCases.map((c,i)=>{
@@ -182,6 +316,15 @@ export function renderLecture3Lab(name, lang = 'zh') {
       const cells=[c.totalNll,c.tokens,c.bytes,ce,value];
       return `<table><thead><tr>${S.bpbHead.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody><tr>${cells.map(v=>`<td>${num(v)}</td>`).join('')}</tr></tbody></table><p>${S.bpbNotes[i](f(ce),f(value))}</p>`;
     }),0);
+  }
+  if (name==='context-window') {
+    const panels=[3,6,9].map(size=>{
+      const {sections,visible,stage}=contextEvidence(size);
+      const strip=sections.map(number=>`<span class="${visible.includes(number)?'inside':'outside'}">${number}</span>`).join('');
+      const facts=[2,6,9].map((number,index)=>`<div>${visible.includes(number)?S.evidence[index]:S.missing(number)}</div>`).join('');
+      return `<div class="l3-context"><div aria-hidden="true">${strip}</div>${facts}<strong>${S.verdicts[stage]}</strong></div>`;
+    });
+    return lab(name,{title:S.windowTitle,options:S.windowOptions},panels);
   }
   if (name==='mix-ratio') {
     const pct = v => `${(v*100).toFixed(1)}%`;
@@ -200,6 +343,42 @@ export function renderLecture3Lab(name, lang = 'zh') {
       const cells=[c.prompt,c.answer,total,pct(share)];
       return `<table><thead><tr>${S.promptHead.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody><tr>${cells.map(v=>`<td>${v}</td>`).join('')}</tr></tbody></table><p>${S.promptNotes[i](pct(share),String(total))}</p>`;
     }),0);
+  }
+  if (name==='lora-rank') {
+    const ranks=[8,16,64];
+    const width=4096;
+    const panels=ranks.map(rank=>{
+      const count=rank*(width+width);
+      const ratio=count/(width*width)*100;
+      return `<div class="l3-rank"><span>A · ${rank} × ${width}</span><span>B · ${width} × ${rank}</span><span>${S.rankCount}<strong>${count.toLocaleString('en-US')}</strong></span><span>${S.rankRatio}<strong>${ratio}%</strong></span></div>`;
+    });
+    return lab(name,{title:S.rankTitle,options:ranks.map(rank=>`r = ${rank}`)},panels);
+  }
+  if (name==='lora-vector') {
+    const panels=[[2,1,0,1],[1,1,0,1],[1,2,0,1]].map(input=>{
+      const {coefficient,change,output}=loraForward(input);
+      const rows=[input,change,output].map((vector,index)=>`<div><strong>${S.vectorLabels[index]}</strong>${vector.map(value=>`<span>${Number(value.toFixed(2))}</span>`).join('')}</div>`);
+      return `<div class="l3-vector">Ax = ${input[0]} − ${input[1]} = ${coefficient}${rows.join('')}</div>`;
+    });
+    return lab(name,{title:S.vectorTitle,options:S.vectorOptions},panels);
+  }
+  if (name==='preference-votes') {
+    const panels = [[4,1,0],[1,4,0],[2,2,1]].map(counts=>{
+      const {total,chosen,rejected} = preferenceVote(...counts);
+      const bars = counts.map((count,index)=>`<label>${['A','C',S.voteTie][index]}<progress value="${count}" max="${total}"></progress>${count}/${total}</label>`).join('');
+      const result = chosen ? `chosen = ${chosen} · rejected = ${rejected}` : S.voteReview;
+      return `<div class="l3-votes">${bars}<strong>${result}</strong></div>`;
+    });
+    return lab(name,{title:S.voteTitle,options:S.voteOptions},panels);
+  }
+  if (name==='verifier') {
+    const header = S.verifierHead.map(label=>`<th>${label}</th>`).join('');
+    const panels = verifierCases().map(rewards=>{
+      const {values} = groupAdvantages(rewards);
+      const rows = rewards.map((reward,index)=>`<tr><th>${index+1}</th><td>${reward}</td><td>${f(values[index])}</td></tr>`);
+      return `<table><thead><tr>${header}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
+    });
+    return lab(name,{title:S.verifierTitle,options:S.verifierOptions},panels,1);
   }
   if (name==='group-advantage') {
     return lab('group-advantage',{title:S.groupTitle,options:S.groupOptions},[[1,1,0,0],[1,1,1,1],[0,0,0,0]].map(rewards=>{

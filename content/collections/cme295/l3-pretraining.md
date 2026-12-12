@@ -20,7 +20,11 @@ PDF 第 8–22 页。预训练用大量文本和代码建立可复用的语言�
 
 - 模型在每个位置输出的是**词表上的一整条概率分布**，不是一个答案，也不是一个分数。
 - 训练只检查这条分布**给真实 token 打了多少概率**，其余候选只通过"抢走"这份概率间接影响损失。
-- 参数更新来自这个概率对参数的**梯度**，而不是把正确 token 直接写进权重。
+- 反向传播计算**损失对参数的梯度**，优化器据此更新权重。
+
+拿一张纸盖住 `A teddy bear` 的后半句。只露出 A 时，你猜了 cute。现在把纸往右移一个词，你会读到自己猜的 cute，还是纸上印的 teddy？这个小动作串起了本章的三个问题。
+
+<div class="training-stages"><div><strong>下一步读什么？</strong>Teacher forcing 让模型继续读原文 teddy。</div><div><strong>刚才猜得怎么样？</strong>交叉熵看模型给原文 teddy 分配了多少概率。</div><div><strong>换了分词方式怎么比？</strong>BPB 把同一段原文的总损失换算到每个字节。</div></div>
 
 ## 2. 一次预测：从 logits 到交叉熵
 
@@ -38,7 +42,7 @@ softmax 把任意实数 logits 变成和为 1 的概率：
 ```text
 p_i = exp(z_i) / Σ_j exp(z_j) - softmax 函数的数学表达式
 Σ exp(z) = 7.3891 + 2.7183 + 1.6487 + 1.0000 = 12.7561
-p = [0.5793, 0.2131, 0.1293, 0.0784]        和为 1
+p ≈ [0.5793, 0.2131, 0.1293, 0.0784]        舍入前和为 1
 ```
 
 真实下一词是 teddy，所以这一位置的损失只看第一项：
@@ -64,17 +68,16 @@ softmax 还有一个性质：给所有 logits 加同一个常数，概率不变�
 
 **定义：** 训练时使用数据中真实的前一个 token 作为后续预测的输入，即使模型刚才预测错了，也不把那个错误预测接回去。
 
-这句话在对比两种喂法。训练文本是 `A teddy bear`，目标是让模型学会预测每个位置的下一个词。假设模型在 A 之后更偏向 cute：
+换一组教学概率。第 2 节是单个位置的独立例子，这里和第 5 节假设模型在 A 后给 teddy 的概率只有 0.25，最看好 cute。`[BOS]` 表示序列开始，`[EOS]` 表示结束。
 
-**方式一：把模型的预测接回去（不用 teacher forcing）**
+**方式一：自由生成，接着自己写出的词往下写**
 
 ```text
-第 1 步：输入 A           → 模型猜 cute（错了）→ 采样选了 cute
-第 2 步：输入 A cute      → 模型要预测 bear
-第 3 步：输入 A cute bear → …
+第 1 步：输入 A           → 假设采样选了 cute
+第 2 步：输入 A cute      → 继续采样，可能是 bear，也可能是 dog
 ```
 
-每一步的输入都包含模型自己上一轮选出的词。错了一次，后面所有位置都在错误前缀上训练。
+自由续写时，`A cute dog` 完全说得通。只是从 cute 开始，模型看到的前缀就和这条训练样本分开了。
 
 **方式二：teacher forcing**
 
@@ -86,7 +89,7 @@ softmax 还有一个性质：给所有 logits 加同一个常数，概率不变�
 
 模型猜错了，但下一步的输入照样给真实的 teddy——错误预测被丢弃，不接回去。
 
-两种方式的区别只在"喂什么"。方式一让模型在自己的错误上继续训练：训练文本里根本没有 "A cute bear" 这种前缀，而且早期错误会一路传染。方式二让每一步的输入都是数据里的真值。
+这里的“猜错”只表示概率最高的词与原文不同。训练时可以直接从分布里取出真实词的概率，连采样这一步都可以省掉。
 
 注意，模型在 A 之后给 cute 更高概率这一步，照样算损失（−ln p(teddy)）、照样回传梯度——teacher forcing 不改变这一步，只改变下一步的输入。**错在哪、怎么改由损失和梯度负责；喂什么由 teacher forcing 负责，两件事分开。**
 
@@ -101,40 +104,61 @@ softmax 还有一个性质：给所有 logits 加同一个常数，概率不变�
 
 “forcing”不表示跳过学习或直接把正确答案写入权重，模型仍然要根据损失算梯度。
 
-**为什么这样做：** 若把模型自己的预测接回输入，第 3 个位置就要等第 2 个位置算完才能开始，整条序列只能串行训练；而且早期预测一旦错了，后面所有位置都在学"错误前缀之后该写什么"。teacher forcing 让所有位置共享同一次前向，训练可以并行，梯度集中在"给定正确前缀时选对下一个词"。
+**为什么能加速训练？** 如果要用模型刚选出的词，就得等它选完。原文却在训练开始前就已知。把输入和目标错开一位，Transformer 每一层就能并行处理所有位置。上面按步骤写是为了方便阅读。
 
 代价是训练与推理的输入分布不同：推理时的前缀来自模型自己。这个差异常称为 exposure bias 的相关问题，后续基于模型采样的训练试图减少某些失配，但并不自动消除所有误差。本讲后面的 RLHF（基于人类反馈的强化学习）、GRPO 和 on-policy 蒸馏都属于"在模型自己生成的前缀上继续训练"，可以看作对这个问题的一部分回应。
 
 ## 4. 全句已经给进去了，为什么没偷看答案？
 
-先把疑问说出来：输入 `[BOS] A teddy bear` 里确实有 teddy 和 bear。模型要预测 teddy 的那个位置，输入里就坐着 teddy 本身——这不算偷看吗？
+**因果掩码（causal mask）规定每个位置能读到哪里。** 想象给每一行各放一张纸，盖住当前词右边的所有词。读到 `A` 时，纸盖住 `teddy bear`。读到 `teddy` 时，纸只盖住 `bear`。
 
-不算。模型不是拿“整句”去预测，而是拿“每个位置各自的表示”去预测，而这些表示是用掩码算出来的，只包含它自己和前面的位置：
+“因果”指信息只能从过去和现在流向当前预测，未来的内容不能倒过来影响它。“掩码”就是这张规定哪些位置可读、哪些位置要挡住的表。
+
+**从第 2 行横着读。** 中间 4 列对应输入，✓ 表示可读，× 表示被挡住。最右列是训练时用来核对的下一个 token。
+
+<div class="l3-figure-scroll"><table class="mask l3-causal"><thead><tr><th scope="col">读到</th><th scope="col">[BOS]</th><th scope="col">A</th><th scope="col">teddy</th><th scope="col">bear</th><th scope="col">目标</th></tr></thead>
+<tbody>
+<tr><th scope="row">1 · [BOS]</th><td class="allowed">✓</td><td class="blocked">×</td><td class="blocked">×</td><td class="blocked">×</td><td>A</td></tr>
+<tr><th scope="row">2 · A</th><td class="allowed">✓</td><td class="allowed">✓</td><td class="blocked">×</td><td class="blocked">×</td><td>teddy</td></tr>
+<tr><th scope="row">3 · teddy</th><td class="allowed">✓</td><td class="allowed">✓</td><td class="allowed">✓</td><td class="blocked">×</td><td>bear</td></tr>
+<tr><th scope="row">4 · bear</th><td class="allowed">✓</td><td class="allowed">✓</td><td class="allowed">✓</td><td class="allowed">✓</td><td>[EOS]</td></tr>
+</tbody></table></div>
+
+**为什么可以看自己？** 第 2 行读到的是 `A`，要猜的是第 3 个位置的 `teddy`。输入和目标错开了一位，所以读到当前位置是安全的。每往下一行，就多允许读一个位置，所有 ✓ 连起来正好是一个下三角形。
+
+**挡住了 `teddy`，怎么还能给它 0.25 的概率？** 遮住书上的下一个词，你仍然可以从词典里猜一个词。掩码挡住的是原文第 3 个位置传来的信息。输出层仍会给整个词表打分，其中当然包括 `teddy`。训练时再用原文核对，取出它的概率算损失。
+
+<details><summary>选读 · 怎样让未来位置的注意力权重恰好为 0？</summary>
+<p>自注意力会给每个输入位置算一个分数，再用 softmax 分配权重，决定从各处读入多少信息。下面只算第 2 行，按 [BOS]、A、teddy、bear 的顺序列出一组教学分数。</p>
+<div class="math">原始分数　[0, 0, 2, 1]<br>遮住未来　[0, 0, −∞, −∞]<br>取指数　　[1, 1, 0, 0]<br>除以总和 2　[0.5, 0.5, 0, 0]</div>
+<p>把未来位置的分数设为负无穷（−∞），取指数后就得到 0。直接把分数填成 0 会怎样？因为 exp(0) = 1，四个位置会各分到 0.25，答案就泄露了。这里算的是<strong>输入位置的注意力权重</strong>，和输出层给<strong>词表候选</strong>的概率是两次不同的计算。</p>
+</details>
+
+Teacher forcing 让各行都有现成的原文输入，因果掩码在每一层自注意力里都限制各行的可见范围。这样，同一层的各行就可以并行计算。自由生成时，下一个词还没选出来，需要等它生成后才能接着读。也可以回到[第一讲的因果掩码图解](mask.html)，用中文句子试一遍。
+
+### 动手试试，把视线停在一行
+
+选第 2 行，先猜模型能看到哪些词，再切到第 3 行。实验中的概率和切分均为教学构造，空格随其后的单词一起编码。灰色方格表示未来输入，模型在当前行读不到它们。
+
+<!-- lab:l3-prefix-step -->
+
+第 2 行给 teddy 的概率只有 0.25，所以要承担约 1.3863 的损失。切到第 3 行，真实的 teddy 仍然出现在前缀里。**第 2 行为 teddy 计分，第 3 行拿 teddy 预测 bear。** 切换按钮只是查看同一次前向计算的不同切片。
+
+把它放回矩阵里看。假设一条样本有 4 个输入位置，隐藏维度为 8，教学词表有 6 项。省略批次维和偏置，输出层的形状为：
 
 ```text
-位置 1（输入 [BOS]）的表示 = 由 [BOS] 算出
-位置 2（输入 A）     的表示 = 由 [BOS]、A 算出
-位置 3（输入 teddy） 的表示 = 由 [BOS]、A、teddy 算出
-位置 4（输入 bear）  的表示 = 由 [BOS]、A、teddy、bear 算出
+隐藏表示 H      输出权重 W      logits Z
+  4 × 8     ×     8 × 6     →    4 × 6
+逐行 softmax                     4 × 6
+每行取出目标 token 的概率         4 × 1
+逐项取 −ln，再求平均              一个数
 ```
 
-**因果掩码**做的事就是：算位置 2 的表示时，把位置 3、4 的信息挡在外面。不是“看到了但不许用”，而是位置 2 的计算里根本没有它们。
-
-<div class="l3-figure-scroll"><svg viewBox="0 0 520 244" role="img" aria-label="因果掩码矩阵：每行只允许读取当前位置及更早的列，右上方未来位置被掩码挡住" style="width:100%;max-width:520px"><text x="260" y="18" fill="var(--ink)" font-size="12.5" text-anchor="middle" font-weight="600">因果掩码：第 t 行只能读到第 1…t 列</text><text x="134" y="48" fill="var(--muted)" font-size="10.5" text-anchor="middle">1</text><text x="164" y="48" fill="var(--muted)" font-size="10.5" text-anchor="middle">2</text><text x="194" y="48" fill="var(--muted)" font-size="10.5" text-anchor="middle">3</text><text x="224" y="48" fill="var(--muted)" font-size="10.5" text-anchor="middle">4</text><text x="254" y="48" fill="var(--muted)" font-size="10.5" text-anchor="middle">5</text><text x="112" y="75" fill="var(--muted)" font-size="10.5" text-anchor="end">1</text><rect x="120" y="56" width="28" height="28" rx="3" fill="var(--accent)" stroke="var(--accent)"/><rect x="150" y="56" width="28" height="28" rx="3" fill="var(--soft)" stroke="var(--diagram-line)"/><rect x="180" y="56" width="28" height="28" rx="3" fill="var(--soft)" stroke="var(--diagram-line)"/><rect x="210" y="56" width="28" height="28" rx="3" fill="var(--soft)" stroke="var(--diagram-line)"/><rect x="240" y="56" width="28" height="28" rx="3" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="112" y="105" fill="var(--muted)" font-size="10.5" text-anchor="end">2</text><rect x="120" y="86" width="28" height="28" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="3 3"/><rect x="150" y="86" width="28" height="28" rx="3" fill="var(--accent)" stroke="var(--accent)"/><rect x="180" y="86" width="28" height="28" rx="3" fill="var(--soft)" stroke="var(--diagram-line)"/><rect x="210" y="86" width="28" height="28" rx="3" fill="var(--soft)" stroke="var(--diagram-line)"/><rect x="240" y="86" width="28" height="28" rx="3" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="112" y="135" fill="var(--muted)" font-size="10.5" text-anchor="end">3</text><rect x="120" y="116" width="28" height="28" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="3 3"/><rect x="150" y="116" width="28" height="28" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="3 3"/><rect x="180" y="116" width="28" height="28" rx="3" fill="var(--accent)" stroke="var(--accent)"/><rect x="210" y="116" width="28" height="28" rx="3" fill="var(--soft)" stroke="var(--diagram-line)"/><rect x="240" y="116" width="28" height="28" rx="3" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="112" y="165" fill="var(--muted)" font-size="10.5" text-anchor="end">4</text><rect x="120" y="146" width="28" height="28" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="3 3"/><rect x="150" y="146" width="28" height="28" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="3 3"/><rect x="180" y="146" width="28" height="28" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="3 3"/><rect x="210" y="146" width="28" height="28" rx="3" fill="var(--accent)" stroke="var(--accent)"/><rect x="240" y="146" width="28" height="28" rx="3" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="112" y="195" fill="var(--muted)" font-size="10.5" text-anchor="end">5</text><rect x="120" y="176" width="28" height="28" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="3 3"/><rect x="150" y="176" width="28" height="28" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="3 3"/><rect x="180" y="176" width="28" height="28" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="3 3"/><rect x="210" y="176" width="28" height="28" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="3 3"/><rect x="240" y="176" width="28" height="28" rx="3" fill="var(--accent)" stroke="var(--accent)"/><rect x="300" y="60" width="18" height="18" rx="3" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="326" y="74" fill="var(--muted)" font-size="10.5">可读取（含自身）</text><rect x="300" y="92" width="18" height="18" rx="3" fill="var(--accent)" stroke="var(--accent)"/><text x="326" y="106" fill="var(--muted)" font-size="10.5">对角线：自己预测下一个</text><rect x="300" y="124" width="18" height="18" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="3 3"/><text x="326" y="138" fill="var(--muted)" font-size="10.5">被挡住：未来的 token</text><text x="260" y="232" fill="var(--muted)" font-size="10.5" text-anchor="middle">位置 t 的表示只读 1…t，所以多个位置的损失可以一次并行算完</text></svg></div>
-<p class="l3-figure-caption">示意图（教学重绘）：行是做预测的位置，列是它可以读取的输入位置；右上方被挡住的就是未来</p>
-
-| 位置 | 输入 | 表示里包含 | 预测目标 |
-| --- | --- | --- | --- |
-| 1 | [BOS] | [BOS] | A |
-| 2 | A | [BOS], A | teddy |
-| 3 | teddy | [BOS], A, teddy | bear |
-| 4 | bear | [BOS], A, teddy, bear | [EOS] |
-
-看第二行：位置 2 要预测的目标是 teddy，但它的表示里只有 [BOS] 和 A——teddy 这个数字没参与位置 2 的任何计算，所以它是在真正地预测，不是抄写。每一行都一样：**要预测的那个词，永远不在自己的表示里。**
-
-这也解释了 §3 说的“并行”为什么成立：每个位置的表示只依赖它前面的位置，而前面的位置训练时都是已知的（就是数据本身），所以所有位置可以一次算完、同时得到各自的损失。生成时不行，因为下一个 token 还没选出来，后面位置的输入根本不存在。
+这里没有把 24 个数一起做 softmax。每一行各自回答一个问题，行内概率和才是 1。
 
 ## 5. 交叉熵从哪里来？
+
+**为什么只取真实词那一项，也叫交叉熵？** 把第 2 节的标签写成和词表一样长的向量。真实词 teddy 排第一，所以 `q = [1, 0, 0, 0]`，这种只有一个位置为 1 的表示叫 one-hot。交叉熵 `H(q,p) = −Σ qᵢ ln pᵢ` 用目标分布 q 给每项加权。后三项的权重都是 0，于是只剩 `−ln p(teddy)`。其他候选仍会通过 softmax 的分母影响结果。
 
 不要背公式。设序列为 x₁,…,x_T，模型参数为 θ，跟着四个问题走一遍，每一步只做一件事。单 token 的交叉熵 `−ln p(真实)` 在[第一讲概念 7](basics.html#part-8)已有定义；这里推的是它对整条序列的形式。
 
@@ -192,7 +216,7 @@ L_CE（交叉熵损失）= −(1/T) Σₜ ln Pθ(xₜ | x_<t)
 
 读法：模型给 "A" 50%、"teddy" 25%、"bear" 80%、"[EOS]" 50%，整句的概率就是这四个相乘，只有 5%；平均每个 token 损失 0.7489。
 
-一个常见疑问：这四个概率不加起来不等于 1，是不是错了？不是。每个位置**自己的完整词表分布**才加起来等于 1（比如 §2 那个位置的 [0.579, 0.213, 0.129, 0.078]）；这里是从四个不同位置的分布里各取真实词那一项，所以它们之间不需要相加为 1。
+四个目标概率来自四个不同的行，所以它们加起来可以超过 1。这里也能看出，模型最没有把握的 teddy 对总损失贡献最大。
 
 ### 损失只有一个数，梯度怎样指出方向
 
@@ -227,7 +251,15 @@ L_CE（交叉熵损失）是一个数，参数有几十亿个。一个数怎么�
 - 其他三个是 +0.21、+0.13、+0.08：正数，会被压低。
 - 四个加起来 = 0：因为 softmax 要求概率总和恒为 1，抬高一个就必须压低其他——是"搬概率"，不是"造概率"。
 
-所以损失只是一个数，但梯度对每个候选都给出了方向和大小。参数更新后，teddy 的 logit 升、其他的降，下一轮 p(teddy) 就会更高。
+**补充手算。** 暂时把这四个 logits 当作可以直接调节的独立参数。取学习率 0.5，用未舍入的梯度做一步 `新 z = 旧 z − 0.5 × 梯度`。
+
+```text
+新 z ≈ [2.2104, 0.8935, 0.4354, −0.0392]
+重新做 softmax，p(teddy) 从 0.5793 升到 0.6481
+这一项损失从 0.5460 降到 0.4337
+```
+
+真实训练中优化器调整共享权重。许多样本和位置的梯度会一起作用，单个位置的损失未必每一步都下降。
 
 ## 6. Bits Per Byte：换一个分母比较
 
@@ -250,12 +282,18 @@ T：计分 token 数；B：对应原始文本的 byte 数
 <div class="l3-figure-scroll"><svg viewBox="0 0 520 226" role="img" aria-label="BPB 归一化示意：同一段 10 字节文本被切成 4 个或 2 个 token，平均 token 损失不同，但按字节归一后相同" style="width:100%;max-width:520px"><text x="260" y="18" fill="var(--ink)" font-size="12.5" text-anchor="middle" font-weight="600">同一段 10 字节文本，两种分词粒度</text><text x="112" y="58" fill="var(--muted)" font-size="11" text-anchor="end">字节</text><rect x="120" y="40" width="28" height="26" rx="3" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><text x="134" y="58" fill="var(--ink)" font-size="10.5" text-anchor="middle">A</text><rect x="150" y="40" width="28" height="26" rx="3" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><text x="164" y="58" fill="var(--ink)" font-size="10.5" text-anchor="middle">·</text><rect x="180" y="40" width="28" height="26" rx="3" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><text x="194" y="58" fill="var(--ink)" font-size="10.5" text-anchor="middle">t</text><rect x="210" y="40" width="28" height="26" rx="3" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><text x="224" y="58" fill="var(--ink)" font-size="10.5" text-anchor="middle">e</text><rect x="240" y="40" width="28" height="26" rx="3" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><text x="254" y="58" fill="var(--ink)" font-size="10.5" text-anchor="middle">d</text><rect x="270" y="40" width="28" height="26" rx="3" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><text x="284" y="58" fill="var(--ink)" font-size="10.5" text-anchor="middle">d</text><rect x="300" y="40" width="28" height="26" rx="3" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><text x="314" y="58" fill="var(--ink)" font-size="10.5" text-anchor="middle">y</text><rect x="330" y="40" width="28" height="26" rx="3" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><text x="344" y="58" fill="var(--ink)" font-size="10.5" text-anchor="middle">·</text><rect x="360" y="40" width="28" height="26" rx="3" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><text x="374" y="58" fill="var(--ink)" font-size="10.5" text-anchor="middle">b</text><rect x="390" y="40" width="28" height="26" rx="3" fill="var(--diagram-bg)" stroke="var(--diagram-line)"/><text x="404" y="58" fill="var(--ink)" font-size="10.5" text-anchor="middle">e</text><text x="112" y="94" fill="var(--muted)" font-size="11" text-anchor="end">4 token</text><rect x="120" y="78" width="58" height="24" rx="4" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="149" y="94" fill="var(--ink)" font-size="10.5" text-anchor="middle">A</text><rect x="180" y="78" width="88" height="24" rx="4" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="224" y="94" fill="var(--ink)" font-size="10.5" text-anchor="middle">ted</text><rect x="270" y="78" width="88" height="24" rx="4" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="314" y="94" fill="var(--ink)" font-size="10.5" text-anchor="middle">dy</text><rect x="360" y="78" width="58" height="24" rx="4" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="389" y="94" fill="var(--ink)" font-size="10.5" text-anchor="middle">be</text><text x="112" y="128" fill="var(--muted)" font-size="11" text-anchor="end">2 token</text><rect x="120" y="112" width="148" height="24" rx="4" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="194" y="128" fill="var(--ink)" font-size="10.5" text-anchor="middle">A ted</text><rect x="270" y="112" width="148" height="24" rx="4" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="344" y="128" fill="var(--ink)" font-size="10.5" text-anchor="middle">dy be</text><text x="20" y="162" fill="var(--muted)" font-size="10.5">细分词：平均 2.9957 / 4 = 0.7489 nats/token</text><text x="20" y="182" fill="var(--muted)" font-size="10.5">粗分词：平均 2.9957 / 2 = 1.4979 nats/token</text><text x="260" y="212" fill="var(--accent)" font-size="11" text-anchor="middle" font-weight="600">除以同样的 10 bytes 与 ln2 → 两者都是 0.4322 bits/byte</text></svg></div>
 <p class="l3-figure-caption">示意图（教学重绘）：同一段文本、两种分词粒度，按字节归一后可比</p>
 
-用 §5 手算的例子走一遍：L_CE = 0.7489，T = 4，文本是 10 字节。
+### 先数清楚原文有多少字节
+
+第 5 节的 `A teddy bear` 用 UTF-8 编码是 `1 + 1 + 5 + 1 + 4 = 12` 字节，两个空格各占 1 字节。这里按第 5 节的约定把结束标记也计入损失，但 `[BOS]` 和 `[EOS]` 都不属于原文。整句的 BPB 为 `−log₂(0.05) ÷ 12 ≈ 0.3602`。换成中文时要重新数，例如 `熊` 是一个汉字，在 UTF-8 中占 3 字节。
+
+### 再做一个只改变分词粒度的对照
+
+图中截取前 10 字节 `A teddy be`，圆点表示空格。为隔离分母的影响，另设两种切分的总损失都为 `−ln(0.05)`，按图中原文 token 计分。这里特意沿用相同数字，换分词器通常也会改变整段似然。
 
 ```text
-总损失 = 0.7489 × 4 = 2.9957 nats          ← 第一步，平均值乘回个数
-按字节摊 = 2.9957 / 10 = 0.2996 nats/byte  ← 第二步，换成按字节
-换成 bit = 0.2996 / ln 2 ≈ 0.4322 bits/byte
+总损失 = (−ln 0.05 / 4) × 4 ≈ 2.9957 nats
+按字节摊 = −ln 0.05 / 10 ≈ 0.2996 nats/byte
+换成 bit = −ln 0.05 / (10 × ln 2) ≈ 0.4322 bits/byte
 ```
 
 换一个 tokenizer：同一段 10 字节文本只切成 2 个 token，整段似然不变（总损失仍是 2.9957）。
@@ -279,8 +317,10 @@ padding 等位置通常不参与训练目标，平均分母是有效计分数。
 
 ## 理解检查
 
-<details><summary>模型要预测 teddy 的那个位置，输入里明明有 teddy，为什么说它没偷看？</summary><p>因为那个位置的表示只由 [BOS] 和 A 算出，teddy 这个数字没参与它的任何计算。它拿到的输入里确实坐着 teddy，但掩码在计算表示时就把 teddy 挡在外面了，所以它只能靠前缀去猜。</p></details>
-<details><summary>把整句放进训练输入，是不是每个位置都能看到未来？</summary><p>不是。因果掩码限制每个位置的可见范围，目标通过错开一位构造。并行的是不同位置的计算，不是取消因果条件。</p></details>
+<details><summary>模型最看好 cute，为什么训练时还能算出 teddy 的损失？</summary><p>softmax 给每个候选都分配了概率。取出真实目标 teddy 对应的一项即可，无须先生成它。</p></details>
+<details><summary>如果把平均损失按 token 数还原为总量，为什么还要除以 ln 2？</summary><p>乘回 token 数只取消了平均。自然对数得到的单位是 nat，除以 ln 2 才换成 bit。若一开始就用以 2 为底的对数，则不用再换。</p></details>
+
+<details><summary>把 A teddy bear 换成 A cute dog，第 2 行的预测和损失都会变吗？</summary><p>固定模型参数、关闭随机性，沿用相同的教学分词。第 2 行仍然只看见 [BOS] 和 A，所以整张词表的预测概率不变。核对的目标从 teddy 换成了 cute，损失就从 −ln p(teddy) 换成 −ln p(cute)。本例中 cute 的概率更高，所以损失更小。</p></details>
 <details><summary>为什么模型 A 的 CE/token 更低，不一定更会压缩同一文本？</summary><p>tokenizer 的粒度不同会改变分母。应控制数据与评分口径，再看整段负对数似然或按字节归一化指标。</p></details>
 <details><summary>损失只是一个数，为什么能让不同候选朝不同方向更新？</summary><p>因为反向传播给出的是对每个 logit 的偏导 p−onehot：正确 token 被抬高，其余按各自概率被压低。标量损失与逐项梯度并不矛盾。</p></details>
 <details><summary>Teacher forcing 的代价是什么？</summary><p>训练永远看到正确前缀，推理看到的是模型自己生成的前缀。这个分布差异是 exposure bias 相关讨论的起点，采样式训练只是缓解手段之一。</p></details>

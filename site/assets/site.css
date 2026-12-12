@@ -8,6 +8,89 @@
 /* 内容里用 class="selected" 标出“目标”行（例如 basics 的 softmax 表）；单元格自带底色，必须覆盖到 th/td。这条规则放在手写样式里，避免被 import-lecture 覆盖。 */
 .lesson-content tr.selected>*{background:var(--selected)}
 .lesson-content tr.selected>th:first-child{box-shadow:inset 3px 0 0 var(--accent)}
+.lesson-content .learning-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:22px 0}
+.lesson-content .learning-steps a{display:flex;flex-direction:column;gap:6px;padding:12px;border:1px solid var(--line);border-radius:var(--radius);color:var(--ink);background:var(--card);font-size:14px;line-height:1.55;text-decoration:none}
+.lesson-content .learning-steps strong{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+.lesson-content .learning-steps span{margin-top:auto;font-size:13px;font-variant-numeric:tabular-nums}
+.lesson-content .learning-steps a:hover,.lesson-content .learning-steps a:focus-visible{border-color:var(--accent);background:var(--soft)}
+.lesson-content #upd-single:checked~.controls label[for=upd-single]{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.lesson-content #upd-single:checked~.panel-upd-single{display:block}
+.lesson-content #basics .panel>:first-child{margin:18px 0 12px;font-size:17px;line-height:1.6}
+.lesson-content #basics .barrow:first-child{font-weight:700;color:var(--accent)}
+.lesson-content #basics .layer{margin:0;font-size:14px}
+.lesson-content #basics .math,.lesson-content #basics .def{font-size:14px}
+.lesson-content .component-table{display:table;font-size:13px;font-variant-numeric:tabular-nums}
+.lesson-content .component-table :is(th,td){padding:8px 4px;text-align:center;white-space:normal}
+.lesson-content #mask .mask-pairs,.lesson-content #mask .controls{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;text-align:center}
+.lesson-content .mask-pairs>div{display:grid;padding:10px 0;border:1px solid var(--line);border-radius:var(--radius);line-height:1.65}
+.lesson-content .mask-pairs span{font-size:12px;color:var(--muted)}
+.lesson-content .mask-pairs b{color:var(--accent)}
+.lesson-content .mask-pairs .mask-focus{background:var(--soft);border-color:var(--accent)}
+.lesson-content #mask .controls{margin-bottom:0}
+.lesson-content #mask .controls label{font-size:14px;padding:8px 2px;border-color:var(--line)}
+.lesson-content #mask #mask-1:checked~.controls [for=mask-1],.lesson-content #mask #mask-2:checked~.controls [for=mask-2],.lesson-content #mask #mask-3:checked~.controls [for=mask-3],.lesson-content #mask #mask-4:checked~.controls [for=mask-4]{color:var(--on-accent);border-color:var(--accent)}
+.lesson-content #mask table{display:table;table-layout:fixed;font-size:14px;margin:12px 0}
+.lesson-content #mask caption{font-size:13px;padding-bottom:8px}
+.lesson-content #mask :is(th,td){padding:9px 2px;text-align:center;font-variant-numeric:tabular-nums;white-space:normal}
+.lesson-content #mask .mask tr>:last-child{border-left:3px double var(--line);font-weight:700}
+.lesson-content #mask .mask .allowed{background:var(--selected);color:var(--accent);font-weight:600}
+.lesson-content #mask .mask .blocked{background:var(--bg);color:var(--muted)}
+.lesson-content #mask .mask-comparison th:first-child{width:28%}
+.lesson-content #mask-1:checked~.table-wrap tbody tr:nth-child(1),.lesson-content #mask-2:checked~.table-wrap tbody tr:nth-child(2),.lesson-content #mask-3:checked~.table-wrap tbody tr:nth-child(3),.lesson-content #mask-4:checked~.table-wrap tbody tr:nth-child(4){outline:2px solid var(--accent);outline-offset:-2px;box-shadow:none}
+.lesson-content #mask .mask-desc{margin:0;padding:12px 16px;background:var(--soft);border-left:3px solid var(--accent);border-radius:6px}
+.lesson-content #mask .math,.lesson-content #mask .def{font-size:14px}
+.lesson-content :is(.attn-roles,.attn-mix){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:16px 0;font-size:14px;line-height:1.65}
+.lesson-content :is(.attn-roles,.attn-mix)>div{display:grid;gap:5px;padding:14px;border:1px solid var(--line);border-radius:var(--radius);background:var(--card)}
+.lesson-content .attn-roles strong,.lesson-content .attn-mix span{color:var(--accent);font-weight:650}
+.lesson-content .attn-roles span{font-size:13px;color:var(--muted)}
+.lesson-content .attn-mix{text-align:center;font-variant-numeric:tabular-nums}
+.lesson-content #attention :is(.math,.def){font-size:14px;overflow-wrap:anywhere}
+.lesson-content #attention :is(.attn-data,.attn-weights){display:table;font-size:14px;font-variant-numeric:tabular-nums}
+.lesson-content #attention :is(.attn-data,.attn-weights) :is(th,td){padding:9px 5px;text-align:center;vertical-align:middle;white-space:normal}
+.lesson-content #attention caption{font-size:13px;padding-bottom:8px}
+.lesson-content #attention table.attn-weights :is(th,td){white-space:nowrap}
+.lesson-content #attention .attn-weights :is(tfoot,td:last-child){background:var(--selected);font-weight:650}
+.lesson-content #attention .attn-weights tfoot span{display:none}
+.lesson-content #attention .table-wrap:has(.attn-weights){container-type:inline-size}
+@container (width < 660px){
+.lesson-content #attention table.attn-weights{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);font-size:12px;line-height:1.6}
+.lesson-content #attention .attn-weights caption{grid-column:1/-1;background:var(--card);padding:8px}
+.lesson-content #attention .attn-weights :is(thead,tbody){display:contents}
+.lesson-content #attention .attn-weights :is(thead,tbody) tr{display:grid;grid-row:2/span 8;grid-template-rows:subgrid}
+.lesson-content #attention table.attn-weights :is(th,td){display:grid;place-content:center;white-space:normal;border:0;padding:7px 1px;overflow-wrap:anywhere}
+.lesson-content #attention .attn-weights tbody td:not(:last-child){background:var(--card)}
+.lesson-content #attention .attn-weights tfoot{grid-column:1/-1}
+.lesson-content #attention .attn-weights tfoot tr{display:grid;grid-template-columns:1fr 1.5fr 1.5fr}
+.lesson-content #attention table.attn-weights tfoot td:empty{display:none}
+.lesson-content #attention .attn-weights tfoot span{display:inline}
+}
+.lesson-content .attn-map .attn-mid{background:var(--selected)}
+.lesson-content .attn-map .attn-high{background:var(--accent);color:var(--on-accent);font-weight:700}
+.lesson-content #attention .controls{gap:8px}
+.lesson-content #attention .controls label{font-size:13px;font-variant-numeric:tabular-nums}
+.lesson-content #attention>.controls label{padding:8px 10px}
+.lesson-content #attention #qpreset-1:checked~.controls [for=qpreset-1],.lesson-content #attention #qpreset-2:checked~.controls [for=qpreset-2],.lesson-content #attention #qpreset-3:checked~.controls [for=qpreset-3],.lesson-content #attention #qpreset-4:checked~.controls [for=qpreset-4],.lesson-content #attention #qpreset-5:checked~.controls [for=qpreset-5]{color:var(--on-accent)}
+.lesson-content #attention .attn-observation{background:var(--soft);border-left:3px solid var(--accent);border-radius:6px;padding:12px 16px}
+.lesson-content .attn-label{display:block;margin-bottom:10px}
+.lesson-content #attention .barrow{grid-template-columns:80px 1fr 54px;font-size:13px}
+.lesson-content #attention #slider-demo{padding-top:16px;border-top:1px solid var(--line)}
+.lesson-content #slider-demo .controls{display:grid;grid-template-columns:max-content minmax(0,1fr) max-content;gap:8px 16px}
+.lesson-content #slider-demo .controls button{grid-area:1/3/3/4}
+.lesson-content #slider-demo .controls label{border:0;background:transparent;padding:0}
+.lesson-content #slider-demo input{width:100%;margin:0}
+@media(max-width:650px){
+.lesson-content :is(.attn-roles,.attn-mix){grid-template-columns:1fr}
+.lesson-content .attn-roles>div{grid-template-columns:1fr 1fr;align-items:center}
+.lesson-content .attn-roles strong{grid-row:span 2}
+.lesson-content .attn-mix>div{grid-template-columns:1fr 1.45fr 1.8fr;align-items:center;font-size:12px;padding:10px 4px}
+.lesson-content #attention :is(.attn-data,.attn-weights){font-size:12px}
+.lesson-content #attention :is(.attn-data,.attn-weights) :is(th,td){padding:8px 2px}
+.lesson-content #slider-demo .controls{grid-template-columns:max-content minmax(0,1fr);gap:12px}
+.lesson-content #slider-demo .controls button{grid-area:auto}
+}
+@media(max-width:560px){.lesson-content #mask table,.lesson-content #mask .controls label{font-size:12px}.lesson-content #mask .mask-pairs span{font-size:11px}}
+@media(max-width:1100px){.lesson-content .learning-steps{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:400px){.lesson-content #basics .controls{gap:6px}.lesson-content #basics .controls label{padding:8px}}
 
 /* 第一讲图解组件的语义色（蓝/琥珀/灰）。lesson.css 由 import-lecture.mjs 生成，不直接改它，在这里覆盖。 */
 @supports (color:light-dark(#fff,#000)){
