@@ -51,7 +51,7 @@ For the prefix `A cute teddy bear is`, the model scores `reading` highest, yet s
 
 ## 4. Self-test by topic
 
-<details><summary>Q1: why may BERT's MLM look to the right?</summary><p>Selected input positions are masked or corrupted, and the task restores them from surrounding context. It is not copying from an unmasked target position; the implementation still specifies which positions are predicted and how the loss is built.</p></details>
+<details><summary>Q1: why may BERT's MLM look to the right?</summary><p>The task is to recover original tokens at selected positions. Both sides can provide clues. Original BERT uses placeholders, random tokens or unchanged tokens at those positions. All three groups contribute to MLM loss.</p></details>
 <details><summary>Q2: Top-2 routing probabilities [0.55,0.25,0.15,0.05]; after renormalising, what are the first two weights?</summary><p>Retained mass 0.55+0.25=0.8, so the weights are 0.6875 and 0.3125. State whether a given model uses this convention; some do not renormalise.</p></details>
 <details><summary>Q3: KV heads drop from 8 to 2 with everything else fixed — how much does the cache shrink?</summary><p>The simplified byte formula is proportional to h_kv, so the cache becomes one quarter; end-to-end speed is not guaranteed to improve 4×.</p></details>
 <details><summary>Q4: logit order is unchanged, so why does temperature change the output?</summary><p>Dividing by a positive temperature preserves order but changes the softmax probability gaps; when sampling, the chance of drawing each candidate changes.</p></details>

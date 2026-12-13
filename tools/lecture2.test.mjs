@@ -1,8 +1,37 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerLectureContract } from './lecture-contract.mjs';
-import { temperatureDistribution, temperatures, candidates, nucleus, rotate, dot, kvBytes, auxiliaryLoss, rmsNorm, renderLecture2Lab } from '../site/lib/lecture2-examples.mjs';
+import { continuationTrials, temperatureDistribution, temperatures, candidates, nucleus, rotate, dot, kvBytes, auxiliaryLoss, rmsNorm, renderLecture2Lab } from '../site/lib/lecture2-examples.mjs';
 const near=(a,b,tolerance=1e-10)=>assert(Math.abs(a-b)<tolerance,`${a} != ${b}`);
+
+test('the overview changes the draw and then the sampling boundary',()=>{
+ const [first,second,third]=continuationTrials;
+ assert.deepEqual(first.probabilities,second.probabilities);
+ assert.equal(second.draw,third.draw);
+ near(first.probabilities[0],3/5);
+ near(third.probabilities[0],9/13);
+ near(third.probabilities[1],4/13);
+ assert.deepEqual(continuationTrials.map(trial=>trial.token),['reading','sleeping','reading']);
+ for(const lang of ['zh','en']){
+  const html=renderLecture2Lab('next-token',lang);
+  assert.deepEqual([...html.matchAll(/<strong>(\w+)<\/strong>/g)].map(match=>match[1]),['reading','sleeping','reading']);
+  assert(html.includes('69.23%')&&html.includes('30.77%'));
+ }
+});
+
+test('the family views distinguish gap, continuation and translation targets',()=>{
+ for (const lang of ['zh','en']) {
+  const html=renderLecture2Lab('family-view',lang);
+  const panels=html.split(/<div class="l2-panel family-panel-\d">/).slice(1);
+  const states=panels.map(panel=>[...panel.matchAll(/<span class="l2-(\w+)">([^<]+)/g)].map(match=>match.slice(1)));
+  assert.deepEqual(states[0].map(([state])=>state),['visible','current','visible','visible','visible','visible']);
+  assert.deepEqual(states[1].map(([state])=>state),['current','blocked','blocked','blocked','blocked','blocked']);
+  assert.deepEqual(states[2].map(([state])=>state),[...Array(7).fill('visible'),'current','blocked']);
+  assert.equal(states[0][1][1],'[MASK]');
+  assert.equal(states[1][1][1],'cute');
+  assert.deepEqual(panels.map(panel=>panel.match(/<strong>([^<]+)<\/strong>/)[1]),['[MASK] → cute','A → cute','Un → ours']);
+ }
+});
 
 test('temperature presets preserve normalization and become flatter as T rises',()=>{
  const distributions=temperatures.map(temperatureDistribution);
@@ -44,7 +73,7 @@ test('normalization, MLM loss, compute budget, beam and context examples are con
  assert.equal((1e16 + -1e16)+1,1);assert.equal(1e16+(-1e16+1),0);
 });
 test('static labs have default selected state and all named panels',()=>{
- for(const name of ['temperature','routing','window','scaling']){
+ for(const name of ['next-token','family-view','temperature','routing','window','scaling']){
   const html=renderLecture2Lab(name);
   assert(html.includes('checked'));
   assert.equal((html.match(/class="l2-panel /g)??[]).length,3);
@@ -52,4 +81,4 @@ test('static labs have default selected state and all named panels',()=>{
  assert.throws(()=>renderLecture2Lab('not-a-lab'));
 });
 
-registerLectureContract({number:2, labs:4});
+registerLectureContract({number:2, labs:6});

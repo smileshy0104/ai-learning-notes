@@ -4,265 +4,214 @@ title: "Model families: BERT, GPT and three architectures"
 collection: cme295
 lecture: 2
 lang: en
-description: "Start from what one position can see, use one sentence for a fill-in and a continuation task, map the three architecture families, then work through MLM, NSP, pretraining and fine-tuning."
+description: "BERT and GPT both predict cute. Which clues can they use? Switch between filling a gap, continuing a sentence and translating it, then trace which rows contribute to the loss."
 order: 20
 kind: lesson
 status: published
 tags: [BERT, GPT, T5, MLM, NSP, Cross-attention, Beginner]
 ---
 
-## 1. Drop the name-memorising
+## 1. Two ways to predict cute
 
-Many beginners meet BERT and GPT and immediately try to memorise names and years. This section asks only one question:
+Try filling each blank with one English word.
 
-<strong>If you delete part of the Transformer, what can the remainder still do?</strong>
+```text
+1. A ___ teddy bear is reading
+2. A ___
+```
 
-Recall lecture 1: the original Transformer was built for translation, with an encoder reading the source sentence and a decoder writing the translation. Page 6 puts those two roles back on the table, then asks: if I only need to *read* a sentence, do I still need the half that writes? If I only need to *continue writing*, do I still need a dedicated reading half?
+In the first line, `teddy bear` makes `cute` a natural choice. In the second, all you have is `A`. You do not even know that a bear is coming. Both exercises use the text `A cute teddy bear is reading`. **The target is the same, but the clues differ.**
 
-Two questions, two deletions — and the answers are BERT and GPT.
+The first exercise illustrates one of BERT’s pretraining tasks. The second illustrates GPT’s next-token prediction. Add the translation exercise from Lecture 1 and we can compare three Transformer architectures.
 
-## 2. What encoders and decoders actually do
+This chapter follows pages 6–21 of the Lecture 2 PDF. Follow one prediction before learning the abbreviations. Tokenisation, vector dimensions, probabilities and outputs are teaching examples. We treat each English word as one token.
 
-In one line each:
+## 2. Find the row making the prediction
 
-- An <strong>encoder</strong> turns the input into representations: every position may look at every other, and each ends up with a vector that has absorbed the whole sentence.
-- A <strong>decoder</strong> writes one step at a time: position t may see itself and everything already written before it, and uses that to predict position t+1.
+Recall that each token enters the network as a row of numbers. After several layers, the row carries information about its surroundings. We call it a **contextual representation**. A position is visible if attention can read from it when computing this row. Visible positions can receive very different attention weights.
 
-The difference is not parameter count but <strong>which positions a given position is allowed to see</strong>. That permitted set is implemented by an attention mask.
+- An **encoder** lets each position read the entire valid input to its left and right, including itself. This is **bidirectional attention**.
+- A **decoder** can read the current position and earlier positions in the sequence it is writing. The current row predicts the next token. This is **causal self-attention**.
+- In an **encoder–decoder** model, the decoder can also consult the encoded source through **cross-attention**.
 
-| Family | What one position can see | Typical output | Example |
-| --- | --- | --- | --- |
-| Encoder-only | left and right (bidirectional) | a contextual vector per position, feeding a task head | BERT |
-| Decoder-only | itself and the left (causal) | probability of the next token | GPT-like |
-| Encoder–decoder | encoder bidirectional; decoder causal, and reads the encoder output | a target sequence generated step by step | original Transformer, T5 |
+The original Transformer and T5 use both components in an **encoder–decoder** architecture. BERT keeps just the encoder, making it **encoder-only**. GPT is **decoder-only** and also drops the cross-attention that would query a separate encoder.
 
-Note the last two columns. They are not a ranking of intelligence: generative models can classify, and standard BERT can be adapted to generate. What really differs is the training objective, the visible range and the interface.
+**Switch between the three tasks.** Look at the target at the bottom and find the tile marked “Current”. This row can read itself and all tiles marked “Visible”. Dashed tiles are inaccessible to it. The diagram isolates one prediction. Other rows can be scored at the same time in training.
 
-The same "who can see whom" question gets opposite answers. An encoder's mask matrix is all ✓:
+<!-- lab:l2-family-view -->
 
-| Query position | BOS | A | cute | teddy |
-| --- | --- | --- | --- | --- |
-| BOS | ✓ | ✓ | ✓ | ✓ |
-| A | ✓ | ✓ | ✓ | ✓ |
-| cute | ✓ | ✓ | ✓ | ✓ |
-| teddy | ✓ | ✓ | ✓ | ✓ |
+| Architecture | Prediction row → target | Available clues |
+| --- | --- | --- |
+| Encoder-only · BERT | `[MASK]` → `cute` | English on both sides |
+| Decoder-only · GPT | `A` → `cute` | The initial `A` |
+| Encoder–decoder | `Un` → `ours` | All the English and the French so far |
 
-The decoder's matrix is the lower triangle, examined in the next section. Keep this all-✓ table in mind; every later difference follows from it.
+`[MASK]` is a placeholder that replaces a word. `[BOS]` marks the start of an output sequence. The first two views omit boundary tokens. The translation keeps the French start marker so you can see where generation begins.
 
-## 3. Encoder–decoder: what cross-attention does
+## 3. How can a decoder consult the source while writing?
 
-The original Transformer is not just "half reads, half writes". Every decoder layer contains an extra sublayer that reads the encoder's output: cross-attention.
-
-Putting it beside self-attention makes it clear:
-
-| Sublayer | Queries from | Keys and values from | Job |
-| --- | --- | --- | --- |
-| self-attention | the decoder's current position | positions the decoder has already written | keep the output coherent |
-| cross-attention | the decoder's current position | every position of the encoder output | let each output word look back at the source |
-
-Three points worth keeping:
-
-- Queries come from the decoder, so the target side decides *what to ask*; keys and values come from the encoder, so the source side decides *what can be found*.
-- The encoder runs once while the decoder runs per token; with long inputs that reuse matters.
-- The two sides follow different attention rules: the encoder is bidirectional, the decoder must be causal. So you cannot simply concatenate source and target into one sequence — a causal mask would constrain the source side too, and source tokens could no longer see each other.
-
-T5 (2020) represents this family, writing every task as "input sequence → output sequence". Its pretraining uses span corruption: contiguous spans are replaced with sentinel symbols and the decoder must restore the removed content. That is a different reconstruction task from BERT's per-token masking.
-
-## 4. One sentence, two questions
-
-Write this on paper:
+Return to the [English-to-French example in Lecture 1](architecture.html). `Un ours` means “a bear”. We have written `Un` and are about to predict `ours`.
 
 ```text
 A cute teddy bear is reading
+   ↓ Encoder reads the sentence
+One row per English word
+   ↓ Cross-attention reads the rows
+[BOS] Un → predict ours
 ```
 
-### Question one: fill in the blank
+Within a decoder layer, the same French position uses attention twice. **Self-attention** reads the French prefix `[BOS] Un`. **Cross-attention** then looks up information in the English source, including `teddy bear` and even the final `reading`. The full source is supplied before translation starts, so reading its last word reveals no future French token. Later generation steps can reuse the same encoded English source.
 
-Cover a middle word:
+<details><summary>Optional · Where do Q, K and V come from, and how large are the matrices?</summary><p>A query Q describes what to find, keys K are used for matching, and values V supply the content. In decoder self-attention all three come from the French side. In cross-attention Q comes from the French side and K and V come from the English encoder output.</p><p>Take just the row for Un and 6 English positions. Assume a single head with 4 components each for queries, keys and values. Omit the batch dimension. Kᵀ swaps the rows and columns of K.</p><div class="math">Q (1 × 4) times Kᵀ (4 × 6) → scores (1 × 6)<br>Divide by √4 = 2, then softmax → weights (1 × 6)<br>Weights (1 × 6) times V (6 × 4) → result (1 × 4)</div><p>The 6 weights allocate a share to each English position. The final 4 entries form the vector read from the source. Later computations and the output layer score French candidates.</p></details>
+
+<details><summary>Extra · How does T5 practise filling gaps with two stacks?</summary><p>T5 can replace a span of words with a special marker. Replace cute teddy with 〈gap A〉. The encoder reads A 〈gap A〉 bear is reading, and the decoder writes the marker followed by the missing words. We omit the final marker here. One gap can correspond to several output tokens.</p></details>
+
+## 4. What exactly gets hidden?
+
+### BERT replaces a word in the text
+
+Replace token 2, `cute`, with `[MASK]`. That row can read itself, where it finds a placeholder. It can also read `teddy` to the right. **Row 2 recovers token 2.**
+
+### GPT sets a reading boundary for each row
+
+Keep the sentence intact and use a [causal mask](mask.html) to block positions to the right of each row. **Row 1 reads A and predicts token 2.** The row for `cute` can read `cute` because its next target is `teddy`.
+
+Compare the first 4 positions. Rows are readers and columns are input positions. A ✓ permits reading and a × blocks it. Column 2 contains `[MASK]` for BERT and the original `cute` for GPT.
 
 ```text
-A [MASK] teddy bear is reading
+        BERT         GPT
+Column  1 2 3 4      1 2 3 4
+Row 1   ✓ ✓ ✓ ✓      ✓ × × ×
+Row 2   ✓ ✓ ✓ ✓      ✓ ✓ × ×
+Row 3   ✓ ✓ ✓ ✓      ✓ ✓ ✓ ×
+Row 4   ✓ ✓ ✓ ✓      ✓ ✓ ✓ ✓
 ```
 
-Filling `cute` uses the `A` on the left and also `teddy` and `bear` on the right. BERT trains exactly like this: corrupt some positions and let the model restore them from both sides. That is what <strong>bidirectional</strong> means here.
+**Find the row predicting `cute`.** Look at row 2 on the left and row 1 on the right. Each row can read itself. Neither can read the original answer at position 2 in this exercise.
 
-### Question two: continue the sentence
+## 5. How does BERT turn a row of numbers into a label?
 
-Keep only the prefix:
+Pages 7–9 introduce BERT (Bidirectional Encoder Representations from Transformers). **Bidirectional** means that information can come from either side. Consider two sentences with the same beginning up to `bank`.
+
+- The **bank** approved the loan. Here `bank` is a financial institution.
+- The **bank** was covered in mud. Here `bank` is the side of a river.
+
+An encoder can use `loan` or `mud` on the right to produce different representations of `bank`. Every position has a row. The task determines which rows we use.
+
+Suppose we want the sentiment of “I love this teddy bear.” BERT places `[CLS]` at the start and uses its row to gather information about the sentence. `[SEP]` marks a segment boundary. A **classification head** is a small network that turns a row of numbers into scores for the possible labels.
 
 ```text
-A cute teddy bear is
+[CLS] I love this teddy bear [SEP]
+   ↓ Bidirectional encoding
+Take the [CLS] row
+   ↓ Classification head
+Positive and negative scores
 ```
 
-Now guess the next word. When training GPT, even though `reading` appears in the original text, the model must not see it — otherwise it copies the answer. This "left side only" rule is the <strong>causal mask</strong>.
+The ability to gather useful information at `[CLS]` comes from training. For a task such as marking names in a sentence, a classifier can instead produce a label for each token’s own row.
 
-Here is what the mask looks like for four positions `[BOS] A cute teddy`. Rows are who is looking, columns who is visible, ✓ means allowed:
+## 6. How does BERT practise without human labels?
 
-| Query position | BOS | A | cute | teddy |
-| --- | --- | --- | --- | --- |
-| BOS | ✓ | ✗ | ✗ | ✗ |
-| A | ✓ | ✓ | ✗ | ✗ |
-| cute | ✓ | ✓ | ✓ | ✗ |
-| teddy | ✓ | ✓ | ✓ | ✓ |
+Pages 10–14 introduce two **proxy tasks** for the original BERT. The text supplies the answers automatically. Training on these exercises prepares the encoder for later tasks such as sentiment classification.
 
-That lower-triangular shape is the core constraint of decoder-only models. It lets training compute every position's prediction in parallel while guaranteeing that no position draws information from the future.
+### Exercise one · Masked language modelling (MLM)
 
-## 5. BERT: understand language first, adapt later
+Masked language modelling asks the model to recover the original tokens at selected positions. Take the two gaps on page 12. Record the original answers before replacing the words. We omit `[CLS]` and `[SEP]` here. A dash means that the position has no prediction target.
 
-BERT = Bidirectional Encoder Representations from Transformers, from the 2018 paper, introduced on pages 7–12.
+| Text | A | cute | teddy | bear | is | reading |
+| --- | --- | --- | --- | --- | --- | --- |
+| Input | A | `[MASK]` | teddy | bear | is | `[MASK]` |
+| Target | — | `cute` | — | — | — | `reading` |
 
-It keeps the encoder, drops the decoder, and every position reads both directions. To give the sentence one position usable for classification, a special `[CLS]` is prepended, and `[SEP]` separates segments.
+**Providing a clue and receiving a score are different roles.** `teddy` and `bear` provide clues. Only the two selected positions for `cute` and `reading` contribute to this exercise’s loss. Suppose the model assigns the original tokens probabilities of 0.6 and 0.5 respectively.
 
-<strong>Why bidirectional?</strong> Take "bank": in "river bank" it is a riverbank, in "bank account" it is a financial institution. Looking only left leaves much ambiguity; bidirectional encoding lets every position absorb the full context.
+**Loss** measures prediction error. Here we use cross-entropy to score each target. Let `p` be the probability assigned to the original token. Take the natural logarithm `ln` and negate it to get `−ln(p)`. Higher probability for the original token means lower loss.
 
-A classification pipeline:
+| Target | Probability | Loss |
+| --- | --- | --- |
+| `cute` | 0.6 | −ln(0.6) ≈ 0.5108 |
+| `reading` | 0.5 | −ln(0.5) ≈ 0.6931 |
 
-```text
-[CLS] this bear is cute [SEP]
-   → encoder (bidirectional attention)
-   → one contextual vector per position
-   → take the [CLS] vector into a classifier
-   → positive / negative
-```
+Using the [cross-entropy loss from Lecture 1](basics.html#part-8), the mean MLM loss is about `(0.5108 + 0.6931) ÷ 2 ≈ 0.602`. The denominator is 2 because we selected two targets. Even a longer sentence would use 2 if only these positions were selected.
 
-`[CLS]` has nothing magical about it. It can stand for the sentence because training forces its vector to predict something (whether the next sentence follows, for instance), which in turn forces it to aggregate sentence information. Sequence-labelling tasks need not use `[CLS]`; they use each position's vector directly.
+<details><summary>From the original paper · Can we count [MASK] tokens to find the denominator?</summary><p>Original BERT first selects about 15% of tokens as targets. It then replaces about 80% of the selected tokens with [MASK], replaces 10% with a random token and leaves 10% unchanged. All three groups predict the original tokens and contribute to MLM loss.</p><p>Suppose we have 200 eligible positions and the proportions work out exactly. Of 30 selected positions, 24 get [MASK], 3 get random tokens and 3 retain the original tokens. Divide by 30 for the mean. The short sentence above illustrates two gaps without sampling at those proportions.</p></details>
 
-## 6. How BERT is trained: two proxy tasks
+### Exercise two · Next sentence prediction (NSP)
 
-Training happens in two stages. The first is pretraining: huge amounts of unlabelled text plus "proxy tasks" that teach language regularities. The second is fine-tuning: a small labelled dataset adapts the model to a concrete task.
+Next sentence prediction asks whether the second segment immediately followed the first in the source. Original BERT uses the `[CLS]` row for this binary decision.
 
-A proxy task is not the real goal; it is a stand-in that forces the model to learn useful representations.
+- **Adjacent** · I took out a book. / Then I started reading.
+- **Random pair** · I took out a book. / Mars has two moons.
 
-### Proxy task one: masked language modelling (MLM)
+The sampling procedure determines the label. A random pair is still labelled random even if the sentences flow naturally. Other encoders can use different pretraining tasks.
 
-Pick some positions at random, corrupt them, and ask the model to restore the originals.
+## 7. Which parameters change when the task changes?
 
-```text
-original: [CLS] A cute teddy bear is reading [SEP]
-input:    [CLS] A [MASK] teddy bear is [MASK] [SEP]
-target:             cute                   reading
-```
+Pages 15–17 switch to sentiment classification. Follow the same encoder through the following choices.
 
-Loss is computed only at the corrupted positions. With probability 0.6 for `cute` and 0.5 for `reading`:
+1. **Pretraining** uses text completion and sentence-pair exercises to update the encoder and its task heads.
+2. **Full fine-tuning** replaces those heads with a sentiment classifier and uses labelled reviews to update both the classifier and the encoder.
+3. **Frozen feature extraction** keeps the encoder fixed and trains only the new classifier. This saves the cost of updating the encoder but keeps its representations fixed for the new task.
 
-```text
-L = [−ln(0.6) − ln(0.5)] / 2
-  ≈ [0.5108 + 0.6931] / 2
-  ≈ 0.602
-```
+<details><summary>If the sentiment prediction is wrong, must both the encoder and the classifier change?</summary><p>It depends on which parameters can be updated. Full fine-tuning can use gradients to update the encoder. When it is frozen, even a large loss only drives updates to the classifier. Both usually stay fixed when predicting on new reviews.</p></details>
 
-A smaller loss means the model assigns more probability to the right token. The value has no absolute meaning; it exists to give training something to optimise.
+## 8. How does GPT practise many continuations with one sentence?
 
-Details from the original paper that the slides only summarise: about 15% of positions are selected for prediction; of those, roughly 80% become `[MASK]`, 10% become a random token and 10% stay unchanged. Why not use `[MASK]` everywhere? Because real usage never contains `[MASK]`, and using it exclusively would open a gap between training and inference.
+Pages 18–19 introduce GPT (Generative Pre-trained Transformer). It keeps causal self-attention and feed-forward networks in the decoder and removes the cross-attention that reads a separate encoder. Prompt and answer form one sequence.
 
-### Proxy task two: next sentence prediction (NSP)
+Adding `[BOS]` at the start moves the earlier row numbers forward by one. Find the row containing `A`. It still predicts `cute`. We omit the end marker here.
 
-Give the model two sentences and ask whether the second immediately follows the first in the document.
+| Current input | English prefix available | Target |
+| --- | --- | --- |
+| `[BOS]` | No text yet | `A` |
+| `A` | A | `cute` |
+| `cute` | A cute | `teddy` |
+| `teddy` | A cute teddy | `bear` |
+| `bear` | A cute teddy bear | `is` |
+| `is` | A cute teddy bear is | `reading` |
 
-| Input pair | Target |
+There are 6 targets here. Each row scores the next token using its own prefix. During training the recorded inputs are available, and the causal mask lets rows in the same layer run in parallel. During free generation, a new token must be chosen before it joins the prefix. Try the [sampling experiment in the overview](l2-overview.html).
+
+<details><summary>Optional · What is the probability of generating two particular words in a row?</summary><p>Suppose the model gives cute probability 0.6 after A. Once cute joins the prefix, it gives teddy probability 0.5. Sampling from those distributions gives the continuation cute teddy probability 0.6 × 0.5 = 0.3. The second probability already accounts for cute. Multiplying the conditional probabilities gives the probability of a whole continuation. This is the probability chain rule.</p></details>
+
+## 9. Both can translate. Where does the input go?
+
+Pages 20–21 compare two generative architectures. Suppose both translate English into French.
+
+- An **encoder–decoder** lets the English words read each other in both directions. The decoder consults English through cross-attention and reads the French prefix through causal self-attention.
+- A **standard decoder-only model** puts the instruction, English source and French continuation in one sequence. The English `A` cannot read the later `bear`. By the time French generation begins, the entire English prompt is to the left and available to the generating position.
+
+That explains how GPT can use the entire question without a separate encoder. Classification, translation and extraction can share a single continuation interface. Actual performance also depends on training data and adaptation to the task.
+
+<details><summary>Optional · Must a single sequence always read only to the left?</summary><p>The attention mask determines visibility. In a prefix language model (prefix LM), prompt positions can read each other in both directions. Continuation positions can read the entire prompt and the continuation so far. The diagrams here compare standard causal GPT with bidirectional BERT.</p></details>
+
+## 10. How can different architectures handle the same task?
+
+Consider sentiment classification for “This bear is adorable.”
+
+| Approach | How to obtain the result |
 | --- | --- |
-| A: I took out a book. B: Then I started reading. | adjacent |
-| A: I took out a book. B: Mars is a planet. | random pairing |
+| BERT-style classification | Use a classifier on `[CLS]` to compare positive and negative scores |
+| GPT-style continuation | Append “The sentiment is” and generate “positive” |
+| Encoder–decoder | Encode the review, then generate the label “positive” |
 
-The aim is document-level coherence, not sentence-internal fluency. The label comes from how the data was built, not from a judgement about whether the pair reads smoothly. Many later BERT variants drop NSP, so it is not a required component of encoders.
+For token labels, consider reading each encoder row. For a passage of text, consider autoregressive generation. For a clearly separated source and target, the two paths in our translation example are a natural fit. **Architecture determines how information flows. The task determines how we read and evaluate the result.**
 
-## 7. What pretraining and fine-tuning each change
+## 11. Change one word. Which predictions might change?
 
-| Stage | Data | What changes | Cost |
-| --- | --- | --- | --- |
-| Pretraining | huge unlabelled text | nearly all parameters | high, usually done once |
-| Fine-tuning | task data (say, labelled reviews) | the output head, often encoder parameters too | much lower, once per task |
-| Feature extraction | task data | only the output head; the encoder is frozen | lowest, but the representations may not fit the task |
+Change `A cute teddy bear is reading` to `A cute teddy bear is sleeping`. Fix tokenisation, model parameters and computation, and disable randomness. Predict the outcome before revealing each answer.
 
-One common misreading: "fine-tuning usually needs little data" is relative to pretraining. It does not mean a few hundred examples are always enough. Data quality, task difficulty and distance from the pretraining distribution all matter.
+<details><summary>BERT masks cute. Can its prediction change?</summary><p>Yes. The gap can read the last word, so replacing reading with sleeping changes the available evidence. Access to that evidence does not guarantee a different top choice.</p></details>
+<details><summary>GPT reads A. Can its probability for cute change?</summary><p>No. Both prefixes are A. The edited word lies outside the visible range of this row.</p></details>
+<details><summary>GPT reads is. Can the loss for the last word change?</summary><p>The distribution stays the same but the target changes. In the overview’s example, reading has probability 0.6 and sleeping has 0.4. The loss moves from −ln(0.6) ≈ 0.5108 to −ln(0.4) ≈ 0.9163. Lower target probability means higher loss.</p></details>
+<details><summary>After writing Un, can the translator see the change at the end of the English source?</summary><p>Yes. Cross-attention can consult the entire encoded English sentence. Future French words remain inaccessible.</p></details>
 
-## 8. GPT: write every task as guessing the next token
+## 12. Keep three questions separate
 
-GPT = Generative Pre-trained Transformer, also 2018, introduced on pages 13–21.
+- **What is in the input?** `[MASK]` is an actual placeholder. It can appear in training or when asking the model to fill a gap at inference.
+- **How far can a row read?** An attention mask limits the sources of information. Standard GPT can read the current row and predicts the next token.
+- **Which positions count towards the loss?** Check the training targets. BERT’s MLM scores selected positions, including those selected but left unchanged.
 
-It keeps only the decoder and also removes the cross-attention that used to read the encoder, leaving a clean backbone: causal self-attention plus feed-forward layers, stacked.
+Next we ask how many resources these models require in [parameters, data and compute budgets](l2-scaling.html).
 
-Training is plain next-token prediction, with targets shifted by one:
-
-| Input position | Predicted target |
-| --- | --- |
-| [BOS] | A |
-| A | cute |
-| cute | teddy |
-| teddy | bear |
-| bear | is |
-| is | reading |
-
-The whole-sequence probability follows the chain rule:
-
-```text
-P(A, cute, teddy, bear, is, reading)
-= P(A|[BOS]) × P(cute|A) × … × P(reading|A cute teddy bear is)
-```
-
-The great benefit: one model can do everything, because classification can be written as generation.
-
-```text
-Classify sentiment: this bear is cute. The sentiment is:
-→ model continues: positive
-```
-
-One interface covers many tasks, provided the task is written as "existing text → keep writing":
-
-| Task | Input (prompt) | Expected continuation |
-| --- | --- | --- |
-| sentiment | `Classify sentiment: this bear is cute. The sentiment is:` | `positive` |
-| translation | `Translate into English: this bear is reading.` | `The bear is reading.` |
-| field extraction | `Extract the age, output digits only: bear A is 4 this year.` | `4` |
-
-All three are teaching constructions, not a claim that a real model is this stable under any prompt. Note the third row: extraction is phrased as generation, and the output is the text `4`, not an integer type.
-
-An important boundary: <strong>"no retraining per task" is a convenience, not proof that every GPT model follows instructions out of the box.</strong> Early base models needed prompt engineering or fine-tuning to be reliable; the prompting section returns to this.
-
-## 9. If both can write, why did decoder-only win
-
-Both families generate text; the difference is how input is handled:
-
-| Question | Encoder–decoder | Decoder-only |
-| --- | --- | --- |
-| How does input enter | encoded into vectors, then read by cross-attention | concatenated with the output in one sequence |
-| Attention inside the input | bidirectional, any two positions see each other | causal, only self and left |
-| Separate processing for input | yes | no, everything treated alike |
-| Suited to | tasks with a clear input/output split, e.g. translation | open-ended generation, chat, one text interface |
-| Main cost | more structure, an extra encoding pass | the prompt is itself causally constrained; long prompts cost more |
-
-The lecture's conclusion: both paradigms were tried, and most people ended up with decoder-only — not because it is more accurate on every task, but because it is simpler. There is no separate path for input; any task is "give some text and keep writing".
-
-## 10. How to choose today
-
-All three families remain in use, with different jobs:
-
-| Need | Usual choice | Why |
-| --- | --- | --- |
-| text embeddings, retrieval, similarity | encoder-only | bidirectional attention gives a stable whole-passage representation |
-| single-sentence or short-text classification, sequence labelling | encoder-only | the representation already suffices; add a small head |
-| chat, writing, code generation | decoder-only | one "keep writing" interface covers every task |
-| conversions with a clear input/output boundary, such as translation or speech to text | encoder–decoder | the source side is encoded bidirectionally, the target side stays strictly causal |
-
-One more thing to remember: the choice is often driven by ecosystem rather than pure technical merit. Today's tooling, fine-tuning scripts and inference optimisations mostly target decoder-only, which makes it the path of least resistance for new projects.
-
-## 11. You should now be able to answer
-
-<details><summary>If the encoder is gone, what happens to cross-attention?</summary><p>Standard decoder-only removes it entirely, keeping causal self-attention and the feed-forward layers. It does not set encoder outputs to zero; that input path simply does not exist.</p></details>
-<details><summary>What is the deepest difference between MLM and next-token prediction?</summary><p>What the predicting position may see. MLM positions see both sides; causal language-model positions see only the left. Input construction and where the loss is computed follow from that.</p></details>
-<details><summary>Why does BERT need [CLS]?</summary><p>To give sentence-level tasks one fixed aggregation position. Its ability to aggregate comes from training, not from the symbol itself.</p></details>
-<details><summary>Where do cross-attention's queries, keys and values come from?</summary><p>Queries come from the decoder's current position; keys and values come from all encoder positions. The target side decides what to ask, the source side decides what can be found.</p></details>
-<details><summary>Could you concatenate source and target and use a causal mask?</summary><p>You could, but it is equivalent to decoder-only: source tokens would see only their left, losing bidirectional information. Bidirectional source understanding needs a separate encoder path.</p></details>
-<details><summary>Which tasks still use encoder–decoder today?</summary><p>Conversions with a clear input/output boundary, such as translation, speech recognition and structured transforms, where the source needs bidirectional understanding and the target must stay causal.</p></details>
-
-## 12. Commonly confused points
-
-- <strong>BERT is not "classification only"</strong>: it emits a contextual vector per position, usable for many tasks.
-- <strong>GPT is not "generation only"</strong>: classification can be phrased as generation.
-- <strong>NSP is not mandatory</strong>: it is one training objective of classic BERT.
-- <strong>decoder-only popularity does not erase other families</strong>: T5 and encoder-based retrieval models remain widely used.
-- <strong>`[MASK]` appears only in training</strong>: inference never contains it, an inherent gap in MLM.
-- Cross-attention is not self-attention: its keys and values come from the encoder.
-- An encoder is bidirectional because it lacks a causal mask, not because it is larger.
-
-Source: PDF pages 6–21 and the matching transcript. The 15% and 80/10/10 figures are background from the original paper; the loss value, causal-mask table and sentiment example are teaching constructions.
+Lecture material follows pages 6–21 of the Lecture 2 PDF, counting the cover as page 1. The 80/10/10 input procedure comes from section 3.1 of *BERT* by Devlin et al. The T5 span exercise and prefix visibility draw on sections 3.1 and 3.2 of *Exploring the Limits of Transfer Learning with a Unified Text-to-Text Transformer* by Raffel et al. The interactive diagram, loss calculations and comparison exercises are teaching supplements.

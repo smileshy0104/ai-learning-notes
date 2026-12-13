@@ -3,116 +3,181 @@ slug: neural-nets
 title: "Word2Vec、RNN 与 LSTM"
 collection: cme295
 lecture: 1
-description: "从浅层网络到序列建模，理解早期注意力的动机。"
+description: "换一换“我爱你”的词序，跟着 RNN 逐字算状态，再看 LSTM 的三个门和翻译时的注意力怎样传递信息。"
 order: 60
 kind: lesson
 status: published
 tags: ["RNN","LSTM","Word2Vec"]
 ---
 
-<section id="neural-nets" class="switch">
-<div class="tag">Pre-Transformer · Word2vec / RNN / LSTM / 早期注意力（课件第 34–55 页）</div>
+<section id="neural-nets">
+<div class="tag">第一讲 · Word2Vec / RNN / LSTM / 早期注意力 · PDF 第 34–55 页</div>
 
-<p>前面把 token 变成了向量、把位置换成了上下文表示，但还没有看到<strong>神经网络本身</strong>。课件用三张图串起这条历史：Word2vec 学词向量 → RNN 处理顺序 → 注意力解决长距离依赖。</p>
+<p><strong>“我爱你”和“你爱我”用了同样三个字，谁爱谁却变了。模型怎么看出区别？</strong>假设每个字都是一个词元。按<a href="embedding.html#sequence">上一节的查表方法</a>，两句话取出的三行向量相同，排列顺序不同。如果直接把三行相加，两句话的结果就完全一样了。</p>
+<p>这一节先看 Word2Vec 怎样学到每一行，再让 RNN 按顺序读这些行。读得越长，越需要决定哪些信息值得留下。LSTM 给了模型控制记忆的办法，翻译中的注意力又让模型能回头查阅原文。</p>
 
-<h2 id="part-2">1. Word2vec：一个很窄的神经网络</h2>
-<p>课件第 35 页的结构只有三层：输入大小 V，隐藏层大小 d，输出大小 V。中间那层就是我们要的词向量。</p>
-<svg viewBox="0 0 800 290" role="img" aria-label="Word2vec 神经网络结构：输入 V 维 one-hot，隐藏层 d 维，输出 V 维概率" style="width:100%;height:auto;max-width:720px;display:block;margin:14px auto">
-<text x="150" y="14" font-size="13" text-anchor="middle" fill="#53677b">输入 one-hot（V=6）</text>
-<text x="390" y="14" font-size="13" text-anchor="middle" fill="#53677b">隐藏层（d=2）</text>
-<text x="630" y="14" font-size="13" text-anchor="middle" fill="#53677b">输出 softmax（V=6）</text>
-<line x1="166" y1="30" x2="374" y2="95" stroke="#c9d8ea" stroke-width="1"/><line x1="166" y1="30" x2="374" y2="165" stroke="#c9d8ea" stroke-width="1"/><line x1="166" y1="64" x2="374" y2="95" stroke="#c9d8ea" stroke-width="1"/><line x1="166" y1="64" x2="374" y2="165" stroke="#c9d8ea" stroke-width="1"/><line x1="166" y1="98" x2="374" y2="95" stroke="#c9d8ea" stroke-width="1"/><line x1="166" y1="98" x2="374" y2="165" stroke="#c9d8ea" stroke-width="1"/><line x1="166" y1="132" x2="374" y2="95" stroke="#c9d8ea" stroke-width="1"/><line x1="166" y1="132" x2="374" y2="165" stroke="#c9d8ea" stroke-width="1"/><line x1="166" y1="166" x2="374" y2="95" stroke="#c9d8ea" stroke-width="1"/><line x1="166" y1="166" x2="374" y2="165" stroke="#c9d8ea" stroke-width="1"/><line x1="166" y1="200" x2="374" y2="95" stroke="#c9d8ea" stroke-width="1"/><line x1="166" y1="200" x2="374" y2="165" stroke="#c9d8ea" stroke-width="1"/><line x1="406" y1="95" x2="614" y2="30" stroke="#c9d8ea" stroke-width="1"/><line x1="406" y1="95" x2="614" y2="64" stroke="#c9d8ea" stroke-width="1"/><line x1="406" y1="95" x2="614" y2="98" stroke="#c9d8ea" stroke-width="1"/><line x1="406" y1="95" x2="614" y2="132" stroke="#c9d8ea" stroke-width="1"/><line x1="406" y1="95" x2="614" y2="166" stroke="#c9d8ea" stroke-width="1"/><line x1="406" y1="95" x2="614" y2="200" stroke="#c9d8ea" stroke-width="1"/><line x1="406" y1="165" x2="614" y2="30" stroke="#c9d8ea" stroke-width="1"/><line x1="406" y1="165" x2="614" y2="64" stroke="#c9d8ea" stroke-width="1"/><line x1="406" y1="165" x2="614" y2="98" stroke="#c9d8ea" stroke-width="1"/><line x1="406" y1="165" x2="614" y2="132" stroke="#c9d8ea" stroke-width="1"/><line x1="406" y1="165" x2="614" y2="166" stroke="#c9d8ea" stroke-width="1"/><line x1="406" y1="165" x2="614" y2="200" stroke="#c9d8ea" stroke-width="1"/>
-<circle cx="150" cy="30" r="16" fill="#edf4ff" stroke="#2166cd" stroke-width="1.5"/><circle cx="150" cy="64" r="16" fill="#edf4ff" stroke="#2166cd" stroke-width="1.5"/><circle cx="150" cy="98" r="16" fill="#edf4ff" stroke="#2166cd" stroke-width="1.5"/><circle cx="150" cy="132" r="16" fill="#edf4ff" stroke="#2166cd" stroke-width="1.5"/><circle cx="150" cy="166" r="16" fill="#edf4ff" stroke="#2166cd" stroke-width="1.5"/><circle cx="150" cy="200" r="16" fill="#edf4ff" stroke="#2166cd" stroke-width="1.5"/>
-<circle cx="390" cy="95" r="16" fill="#fff6e6" stroke="#db8b16" stroke-width="1.5"/><circle cx="390" cy="165" r="16" fill="#fff6e6" stroke="#db8b16" stroke-width="1.5"/>
-<circle cx="630" cy="30" r="16" fill="#edf4ff" stroke="#2166cd" stroke-width="1.5"/><circle cx="630" cy="64" r="16" fill="#edf4ff" stroke="#2166cd" stroke-width="1.5"/><circle cx="630" cy="98" r="16" fill="#edf4ff" stroke="#2166cd" stroke-width="1.5"/><circle cx="630" cy="132" r="16" fill="#edf4ff" stroke="#2166cd" stroke-width="1.5"/><circle cx="630" cy="166" r="16" fill="#edf4ff" stroke="#2166cd" stroke-width="1.5"/><circle cx="630" cy="200" r="16" fill="#edf4ff" stroke="#2166cd" stroke-width="1.5"/>
-<text x="124" y="35" font-size="13" text-anchor="end" fill="#193049">A</text><text x="124" y="69" font-size="13" text-anchor="end" fill="#193049">cute</text><text x="124" y="103" font-size="13" text-anchor="end" fill="#193049">teddy bear</text><text x="124" y="137" font-size="13" text-anchor="end" fill="#193049">is</text><text x="124" y="171" font-size="13" text-anchor="end" fill="#193049">reading</text><text x="124" y="205" font-size="13" text-anchor="end" fill="#193049">.</text><text x="656" y="35" font-size="13" fill="#193049">A</text><text x="656" y="69" font-size="13" fill="#193049">cute</text><text x="656" y="103" font-size="13" fill="#193049">teddy bear</text><text x="656" y="137" font-size="13" fill="#193049">is</text><text x="656" y="171" font-size="13" fill="#193049">reading</text><text x="656" y="205" font-size="13" fill="#193049">.</text>
-<text x="270" y="258" font-size="12" text-anchor="middle" fill="#53677b">权重 W₁：V×d</text>
-<text x="510" y="258" font-size="12" text-anchor="middle" fill="#53677b">权重 W₂：d×V</text>
-</svg>
-<p>训练时并不是在做“翻译”或“分类”这种真正的目标，而是在做一个<strong>代理任务</strong>：给一个词，预测它周围的词或下一个词。这个预测任务本身不重要，重要的是训练完之后，隐藏层那组数字变得有意义了。</p>
-<p>课件第 36–41 页用一句话演示：用 “A” 预测 “cute”。下面切换两个阶段看数字怎样变化（数字为教学示例，用于说明变化方向）：</p>
+<h2 id="part-2">1. Word2Vec 怎样从一句话里学到词向量？</h2>
+<p>拿课件里的 <span lang="en">A cute teddy bear is reading</span> 做练习。先选中 <strong>teddy</strong>，只看它左右各一个词。这个范围叫<strong>上下文窗口</strong>。同一句话可以出两种题。</p>
+<div class="table-wrap"><table class="component-table"><caption>第 34 页的两种预测方向 · 窗口为教学设定</caption>
+<thead><tr><th scope="col">方法</th><th scope="col">给模型看</th><th scope="col">让模型猜</th></tr></thead><tbody>
+<tr><th scope="row">CBOW<br>连续词袋</th><td>cute 和 bear</td><td>中间的 teddy</td></tr>
+<tr><th scope="row">Skip-gram</th><td>中间的 teddy</td><td>分别猜 cute、bear</td></tr>
+</tbody></table></div>
+<p>“词袋”可以想成把周围的词放进同一个袋子。把向量相加或取平均时，交换左右位置不会改变结果。Skip-gram 则可以从这个窗口得到两对训练样本，分别是 (teddy, cute) 和 (teddy, bear)。答案就来自原文。</p>
+<p>借预测练习来学词向量，叫作<strong>代理任务</strong>。如果不同词经常要预测相似的上下文，共用的打分规则就可能让它们学到方向相近的向量。近义词和反义词都可能出现在相似的位置，方向接近还不足以判定词义相同。</p>
+
+<h3 id="part-3">从 A 到 cute，中间经过哪几步？</h3>
+<p>第 35–40 页把练习简化成“读 A，猜下一个词”。沿用上一节的六词顺序 <strong>A、cute、teddy、bear、is、reading</strong>，暂不计句点。V = 6 表示有 6 个候选词，d = 2 表示每个词用 2 个数表示。</p>
+<div class="net-flow" aria-label="从输入到预测的计算顺序">
+<div><strong>输入 · A 的 one-hot</strong><span>[1, 0, 0, 0, 0, 0]</span></div>
+<small>↓　查嵌入表 W₁（6 × 2）</small>
+<div><strong>隐藏层 · A 的词向量</strong><span>[0.2, 0.9]</span></div>
+<small>↓　乘打分表 W₂（2 × 6），再做 softmax</small>
+<div><strong>输出 · 6 个候选词的概率</strong><span>[0.2, <b>0.4</b>, 0.1, 0.1, 0.1, 0.1]</span></div>
+</div>
+<p>中间这行叫<strong>隐藏层</strong>，因为训练样本给了输入和目标，却没告诉模型中间的两个数应该是多少。这里用行向量计算，先由 1 × 6 变成 1 × 2，再回到 1 × 6。课件给出了概率，未列出完整的 W₂，仅凭 [0.2, 0.9] 无法反推出这些概率。</p>
+
+<h3 id="part-4">目标词已经排第一，为什么还有损失？</h3>
+<p>正确答案 cute 排在词表第 2 位，目标是 [0, 1, 0, 0, 0, 0]。它在课件里得分最高，却只分到了 40% 的概率。<a href="basics.html#part-8">交叉熵损失</a>还会看模型给正确答案分了多少概率。切换下面两种预测，看看排名不变时损失怎么变。</p>
+<div class="switch net-demo">
 <input type="radio" name="w2v" id="w2v-1" checked>
 <input type="radio" name="w2v" id="w2v-2">
-<div class="controls" role="group" aria-label="Word2vec 训练前后"><span>阶段：</span><label for="w2v-1">训练前（初始权重）</label><label for="w2v-2">训练后（若干次更新）</label></div>
+<div class="controls" role="group" aria-label="比较两种预测"><label for="w2v-1">课件 · 40%</label><label for="w2v-2">假设 · 76%</label></div>
 <div class="panel panel-w2v1">
-<div class="grid"><div><h3 id="part-3">输出层：下一个 token 的概率</h3><div class="bars"><div class="barrow"><span>A</span><div class="track"><div class="fill" style="width:15%"></div></div><span>15%</span></div><div class="barrow"><span>cute</span><div class="track"><div class="fill" style="width:40%"></div></div><span>40%</span></div><div class="barrow"><span>teddy bear</span><div class="track"><div class="fill" style="width:15%"></div></div><span>15%</span></div><div class="barrow"><span>is</span><div class="track"><div class="fill" style="width:10%"></div></div><span>10%</span></div><div class="barrow"><span>reading</span><div class="track"><div class="fill" style="width:10%"></div></div><span>10%</span></div><div class="barrow"><span>.</span><div class="track"><div class="fill" style="width:10%"></div></div><span>10%</span></div></div></div>
-<div><h3 id="part-4">与目标比较</h3>
-<div class="table-wrap"><table><thead><tr><th>项目</th><th>值</th></tr></thead><tbody>
-<tr><th scope="row">输入</th><td>“A” → [1,0,0,0,0,0]</td></tr>
-<tr><th scope="row">隐藏层 d=2</th><td>可学习向量</td></tr>
-<tr><th scope="row">目标</th><td>“cute” → [0,1,0,0,0,0]</td></tr>
-<tr><th scope="row">cute 的概率</th><td>40%</td></tr>
-<tr><th scope="row">交叉熵损失</th><td>−ln(0.4) ≈ 0.916</td></tr>
-</tbody></table></div>
-<p>模型把“cute”的概率只给到 0.40，与目标 [0,1,0,0,0,0] 差距大，交叉熵损失较高。</p>
-</div></div>
+<div class="barrow"><span>cute</span><div class="track"><div class="fill" style="width:40%"></div></div><span>40%</span></div>
+<div class="barrow"><span>其余合计</span><div class="track"><div class="fill" style="width:60%"></div></div><span>60%</span></div>
+<p class="math">损失 = −ln(0.40) ≈ <strong>0.916</strong></p>
 </div>
 <div class="panel panel-w2v2">
-<div class="grid"><div><h3 id="part-5">输出层：下一个 token 的概率</h3><div class="bars"><div class="barrow"><span>A</span><div class="track"><div class="fill" style="width:5%"></div></div><span>5%</span></div><div class="barrow"><span>cute</span><div class="track"><div class="fill" style="width:76%"></div></div><span>76%</span></div><div class="barrow"><span>teddy bear</span><div class="track"><div class="fill" style="width:5%"></div></div><span>5%</span></div><div class="barrow"><span>is</span><div class="track"><div class="fill" style="width:6%"></div></div><span>6%</span></div><div class="barrow"><span>reading</span><div class="track"><div class="fill" style="width:4%"></div></div><span>4%</span></div><div class="barrow"><span>.</span><div class="track"><div class="fill" style="width:4%"></div></div><span>4%</span></div></div></div>
-<div><h3 id="part-6">与目标比较</h3>
-<div class="table-wrap"><table><thead><tr><th>项目</th><th>值</th></tr></thead><tbody>
-<tr><th scope="row">输入</th><td>“A” → [1,0,0,0,0,0]</td></tr>
-<tr><th scope="row">隐藏层 d=2</th><td>可学习向量</td></tr>
-<tr><th scope="row">目标</th><td>“cute” → [0,1,0,0,0,0]</td></tr>
-<tr><th scope="row">cute 的概率</th><td>76%</td></tr>
-<tr><th scope="row">交叉熵损失</th><td>−ln(0.76) ≈ 0.274</td></tr>
-</tbody></table></div>
-<p>同样的输入“A”，模型把“cute”的概率提高到 0.76，损失下降。隐藏层向量也随之改变。</p>
-</div></div>
+<div class="barrow"><span>cute</span><div class="track"><div class="fill" style="width:76%"></div></div><span>76%</span></div>
+<div class="barrow"><span>其余合计</span><div class="track"><div class="fill" style="width:24%"></div></div><span>24%</span></div>
+<p class="math">损失 = −ln(0.76) ≈ <strong>0.274</strong></p>
 </div>
-<div class="note">为什么这样能学到语义？因为经常出现在相似上下文里的词，会被同一套权重推向相似的隐藏向量。课件举的例子是“泰迪熊之于柔软”和“巴黎之于法国，柏林之于德国”——这种关系不是人工标注的，而是训练中浮现的。</div>
-<details><summary>交叉熵损失在这里到底在做什么？</summary><p>目标是 “cute” 的 one-hot 向量，模型给出的是 6 个概率。交叉熵只关心目标那一项的概率多大：越接近 1 损失越小。梯度回传后，W₁ 和 W₂ 都会调整，使下次遇到同样的输入时，“cute” 的概率更高。</p><p>课件里隐藏层写作 [0.2, 0.9] 这类二维向量。真实模型 d 通常是几百到几千维。</p></details>
-
-<h2 id="part-7">2. RNN：把顺序信息带进来</h2>
-<p>词向量本身不知道词序：“孩子抱着泰迪熊”和“泰迪熊抱着孩子”会得到同样的向量集合。RNN 通过一个<strong>隐藏状态</strong>把“已经读过什么”传递下去：</p>
-<div class="math">h_t = f(h_{t-1}, x_t)</div>
-<svg viewBox="0 0 800 200" role="img" aria-label="RNN 按时间展开：每个时刻接收当前 token 与上一时刻的隐藏状态，输出新的隐藏状态" style="width:100%;height:auto;max-width:720px;display:block;margin:14px auto">
-<defs>
-<marker id="rnn-in" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 z" fill="#53677b"/></marker>
-<marker id="rnn-h" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 z" fill="#db8b16"/></marker>
-</defs>
-<text x="400" y="18" font-size="12" text-anchor="middle" fill="#53677b">橙色箭头＝隐藏状态 h 的传递；灰色箭头＝当前输入 token</text>
-<rect x="36" y="80" width="88" height="52" rx="10" fill="#edf4ff" stroke="#2166cd" stroke-width="1.5"/><text x="80" y="112" font-size="15" text-anchor="middle" fill="#193049">RNN</text><line x1="80" y1="150" x2="80" y2="134" stroke="#53677b" stroke-width="1.4" marker-end="url(#rnn-in)"/><text x="80" y="170" font-size="14" text-anchor="middle" fill="#193049">A</text><text x="80" y="46" font-size="12" text-anchor="middle" fill="#db8b16">h1</text><line x1="80" y1="80" x2="80" y2="60" stroke="#db8b16" stroke-width="1.4" marker-end="url(#rnn-h)"/><line x1="124" y1="106" x2="181" y2="106" stroke="#db8b16" stroke-width="1.6" marker-end="url(#rnn-h)"/><rect x="181" y="80" width="88" height="52" rx="10" fill="#edf4ff" stroke="#2166cd" stroke-width="1.5"/><text x="225" y="112" font-size="15" text-anchor="middle" fill="#193049">RNN</text><line x1="225" y1="150" x2="225" y2="134" stroke="#53677b" stroke-width="1.4" marker-end="url(#rnn-in)"/><text x="225" y="170" font-size="14" text-anchor="middle" fill="#193049">cute</text><text x="225" y="46" font-size="12" text-anchor="middle" fill="#db8b16">h2</text><line x1="225" y1="80" x2="225" y2="60" stroke="#db8b16" stroke-width="1.4" marker-end="url(#rnn-h)"/><line x1="269" y1="106" x2="326" y2="106" stroke="#db8b16" stroke-width="1.6" marker-end="url(#rnn-h)"/><rect x="326" y="80" width="88" height="52" rx="10" fill="#edf4ff" stroke="#2166cd" stroke-width="1.5"/><text x="370" y="112" font-size="15" text-anchor="middle" fill="#193049">RNN</text><line x1="370" y1="150" x2="370" y2="134" stroke="#53677b" stroke-width="1.4" marker-end="url(#rnn-in)"/><text x="370" y="170" font-size="14" text-anchor="middle" fill="#193049">teddy bear</text><text x="370" y="46" font-size="12" text-anchor="middle" fill="#db8b16">h3</text><line x1="370" y1="80" x2="370" y2="60" stroke="#db8b16" stroke-width="1.4" marker-end="url(#rnn-h)"/><line x1="414" y1="106" x2="471" y2="106" stroke="#db8b16" stroke-width="1.6" marker-end="url(#rnn-h)"/><rect x="471" y="80" width="88" height="52" rx="10" fill="#edf4ff" stroke="#2166cd" stroke-width="1.5"/><text x="515" y="112" font-size="15" text-anchor="middle" fill="#193049">RNN</text><line x1="515" y1="150" x2="515" y2="134" stroke="#53677b" stroke-width="1.4" marker-end="url(#rnn-in)"/><text x="515" y="170" font-size="14" text-anchor="middle" fill="#193049">is</text><text x="515" y="46" font-size="12" text-anchor="middle" fill="#db8b16">h4</text><line x1="515" y1="80" x2="515" y2="60" stroke="#db8b16" stroke-width="1.4" marker-end="url(#rnn-h)"/><line x1="559" y1="106" x2="616" y2="106" stroke="#db8b16" stroke-width="1.6" marker-end="url(#rnn-h)"/><rect x="616" y="80" width="88" height="52" rx="10" fill="#edf4ff" stroke="#2166cd" stroke-width="1.5"/><text x="660" y="112" font-size="15" text-anchor="middle" fill="#193049">RNN</text><line x1="660" y1="150" x2="660" y2="134" stroke="#53677b" stroke-width="1.4" marker-end="url(#rnn-in)"/><text x="660" y="170" font-size="14" text-anchor="middle" fill="#193049">reading</text><text x="660" y="46" font-size="12" text-anchor="middle" fill="#db8b16">h5</text><line x1="660" y1="80" x2="660" y2="60" stroke="#db8b16" stroke-width="1.4" marker-end="url(#rnn-h)"/>
-<text x="400" y="194" font-size="12" text-anchor="middle" fill="#53677b">✘ 必须逐个时间步计算　✘ 早期信息要经过多次传递</text>
-</svg>
-<p>课件第 51 页展示了 RNN 能承担的几类任务：生成（输入文本 → 输出文本）、分类（输入文本 → 一个类别）、多分类（每个位置一个标签，如词性）、情感分析、翻译、命名实体识别。</p>
-<details><summary>RNN 的两个硬伤</summary><p><strong>长距离依赖：</strong>所有历史都被压进一个固定长度的向量里，反复改写后早期信息容易丢失。比如先说“我的泰迪熊有 3 英尺高”，隔了很多词之后再说“它”，此时“它”指谁已经很难从当前隐藏状态里读出来。</p><p><strong>无法并行：</strong>h_t 依赖 h_{t-1}，必须一个接一个算，训练慢。这两点正是 Transformer 想要解决的问题。</p></details>
-
-<h2 id="part-8">3. LSTM：加一条更长的“记忆通道”</h2>
-<p>课件第 52 页提到 LSTM（1997）保留了隐藏状态，但额外引入<strong>细胞状态</strong>，并用门来控制“写入多少、保留多少、输出多少”。这里给出简化示意，不展开公式：</p>
-<div class="grid">
-<div class="layer"><strong>遗忘门</strong><br>决定旧记忆保留多少</div>
-<div class="layer"><strong>输入门</strong><br>决定新信息写入多少</div>
-<div class="layer"><strong>输出门</strong><br>决定当前输出取多少</div>
-<div class="layer"><strong>细胞状态</strong><br>一条贯穿时间步的通道，<br>比隐藏状态更容易长期保存信息</div>
 </div>
-<p>它缓解了长距离依赖，但仍然是<strong>顺序计算</strong>，也没有彻底解决信息在长序列中被稀释的问题。这是注意力机制出现的直接动机。</p>
+<p>ln 表示自然对数。正确词的概率越接近 1，损失就越接近 0。第二种预测是为了比较而设的假设值。第 41 页已经换成输入 cute，不能拿它当作输入 A 更新后的结果。</p>
+<h3 id="part-5">模型怎样改动这两张表？</h3>
+<p>即使猜对了，损失仍能给出调整的方向。<a href="basics.html#part-10">反向传播</a>沿着上图从下往上算，求出打分表 W₂ 和嵌入表 W₁ 中每个参数对损失的影响。这里两张表分开，输入端只查了 A，所以这条样本通过查表传回的梯度只落在 W₁ 的 A 那一行。更新之后再读 A，就能取到调整后的向量。</p>
+<h3 id="part-6">如果再读一次同一个词呢？</h3>
+<p>训练完成、参数固定以后，单独查 Word2Vec 的表，任何句子中的同一个词都取回同一行。这叫<strong>静态词向量</strong>。想让模型读到“爱”时还知道前面是“我”还是“你”，就得把前一步的信息带过来。</p>
 
-<h2 id="part-9">4. 早期注意力：翻译时“回头看原文”</h2>
-<p>课件第 54–55 页介绍 2014 年 Bahdanau 等人的工作。翻译长句时，seq2seq 模型原本只能靠编码器最后那个隐藏状态记住整句，注意力允许解码器在生成每个词时<strong>直接读取源句的相关位置</strong>：</p>
-<svg viewBox="0 0 800 215" role="img" aria-label="序列到序列翻译中，生成 lit 时通过注意力直接读取源句的 reading" style="width:100%;height:auto;max-width:720px;display:block;margin:14px auto">
-<text x="12" y="24" font-size="12" fill="#53677b">源句（编码器）</text>
-<text x="12" y="120" font-size="12" fill="#53677b">译文（解码器，逐步生成）</text>
-<rect x="40" y="34" width="100" height="38" rx="8" fill="#edf4ff" stroke="#2166cd" stroke-width="1.4"/><text x="90" y="59" font-size="13" text-anchor="middle" fill="#193049">A</text><rect x="185" y="34" width="100" height="38" rx="8" fill="#edf4ff" stroke="#2166cd" stroke-width="1.4"/><text x="235" y="59" font-size="13" text-anchor="middle" fill="#193049">cute</text><rect x="330" y="34" width="100" height="38" rx="8" fill="#edf4ff" stroke="#2166cd" stroke-width="1.4"/><text x="380" y="59" font-size="13" text-anchor="middle" fill="#193049">teddy bear</text><rect x="475" y="34" width="100" height="38" rx="8" fill="#edf4ff" stroke="#2166cd" stroke-width="1.4"/><text x="525" y="59" font-size="13" text-anchor="middle" fill="#193049">is</text><rect x="620" y="34" width="100" height="38" rx="8" fill="#edf4ff" stroke="#2166cd" stroke-width="1.4"/><text x="670" y="59" font-size="13" text-anchor="middle" fill="#193049">reading</text><rect x="43" y="126" width="84" height="34" rx="8" fill="#fff6e6" stroke="#db8b16" stroke-width="1.4"/><text x="85" y="149" font-size="13" text-anchor="middle" fill="#193049">Un</text><rect x="165" y="126" width="84" height="34" rx="8" fill="#fff6e6" stroke="#db8b16" stroke-width="1.4"/><text x="207" y="149" font-size="13" text-anchor="middle" fill="#193049">ours</text><rect x="287" y="126" width="84" height="34" rx="8" fill="#fff6e6" stroke="#db8b16" stroke-width="1.4"/><text x="329" y="149" font-size="13" text-anchor="middle" fill="#193049">en</text><rect x="409" y="126" width="84" height="34" rx="8" fill="#fff6e6" stroke="#db8b16" stroke-width="1.4"/><text x="451" y="149" font-size="13" text-anchor="middle" fill="#193049">peluche</text><rect x="531" y="126" width="84" height="34" rx="8" fill="#fff6e6" stroke="#db8b16" stroke-width="1.4"/><text x="573" y="149" font-size="13" text-anchor="middle" fill="#193049">mignon</text><rect x="653" y="126" width="84" height="34" rx="8" fill="#fff6e6" stroke="#db8b16" stroke-width="1.4"/><text x="695" y="149" font-size="13" text-anchor="middle" fill="#193049">lit</text>
-<line x1="695" y1="126" x2="670" y2="74" stroke="#c0392b" stroke-width="2.2" stroke-dasharray="6 4" marker-end="url(#attnarrow)"/>
-<defs><marker id="attnarrow" markerWidth="9" markerHeight="9" refX="7" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 z" fill="#c0392b"/></marker></defs>
-<text x="400" y="200" font-size="12" text-anchor="middle" fill="#c0392b">红色虚线：要生成 lit 时，注意力直接指向源句的 reading</text>
-<text x="400" y="184" font-size="12" text-anchor="middle" fill="#53677b">不必只依赖一个被反复改写的隐藏状态</text>
-</svg>
-<p>要生成法语 “lit”（读）时，模型可以直接把注意力放到源句的 “reading” 上，而不必依赖一个被反复压缩的状态向量。这就是后来 Transformer 里 self-attention 的思想来源。</p>
-<div class="note">注意区别：这里的注意力连接的是<strong>解码器和编码器</strong>（cross-attention 的前身，2014 年）；Transformer 的核心创新是把注意力用在<strong>同一序列内部</strong>（self-attention），并几乎不再依赖循环结构。</div>
-<h2 id="part-10">训练完只留一张表，网络本身会丢掉</h2>
-<p>Word2vec 的隐藏层没有激活函数，本质就是“按 ID 取一行向量”。训练结束后，中间那个嵌入矩阵才是产品，其余权重可以丢弃。这解释了为什么它常被叫作“词向量算法”，而不是“语言模型”。</p>
-<h2 id="part-11">词频太高或太低都不好算：负采样</h2>
-<p>原始做法要对整个词表做 softmax。词表十万级时，每预测一个词都要算十万个分数。负采样把它改造成一组二分类：</p>
-<div class="flow"><span class="chip">正样本：真实相邻的词对<br>(agent, learns) → 1</span><span class="chip">负样本：随机抽 5～15 个不相关的词<br>(agent, apple) → 0</span><span class="arrow">→</span><span class="chip">判断“这两个词是否相邻”</span></div>
-<p>这样就不必遍历整个词表，训练速度大幅提升。代价是它优化的是近似目标，而不是完整的 softmax 概率。</p>
-<details><summary>顺带认识另两个词向量方法</summary>
-<div class="table-wrap"><table><thead><tr><th>方法</th><th>核心做法</th><th>主要优势</th><th>主要局限</th></tr></thead><tbody>
-<tr><th>Word2Vec（2013）</th><td>用浅层网络做预测任务：CBOW 由上下文猜中心词，Skip-gram 由中心词猜上下文</td><td>简单、训练快，词向量成为独立产品</td><td>静态；只利用局部窗口</td></tr>
-<tr><th>GloVe（2014）</th><td>统计全局共现矩阵，再分解，使两个词向量的点积接近共现次数的对数</td><td>利用全局统计信息</td><td>静态；仍需预先统计共现</td></tr>
-<tr><th>FastText（2016）</th><td>把词拆成字符 n-gram，词向量为这些子词向量之和</td><td>能拼出未见过的词，对拼写变体更稳</td><td>存储开销大</td></tr>
+<h2 id="part-7">2. RNN 怎样记住刚才读了什么？</h2>
+<p><strong>循环神经网络（Recurrent Neural Network，RNN）</strong>每次读一个位置。它把这一步算出的一组数传给下一步，这组数叫<strong>隐藏状态</strong>。每读一个词都重复使用同一套计算规则，所以叫“循环”。</p>
+<div class="net-chain" aria-label="读我、爱、你三个位置，状态依次传递"><div>我<strong>h₁</strong></div><span>→</span><div>爱<strong>h₂</strong></div><span>→</span><div>你<strong>h₃</strong></div></div>
+<p>图里的箭头表示把状态传给下一步。第 t 步接收两份输入，分别是当前词向量 xₜ 和上一步传来的 hₜ₋₁，再算出新状态 hₜ。第 46–50 页把这样的循环沿时间展开，每一步还可以根据新状态预测下一个词。</p>
+<div class="math">hₜ = f(hₜ₋₁, xₜ)<br>新状态 = 用同一条规则处理旧状态和当前输入</div>
+<p>先把向量缩到只剩一个数。设“我”对应 1，“爱”对应 0，“你”对应 −1，初始状态 h₀ = 0。每步把旧状态乘 0.5，再加上当前输入，最后用 <strong>tanh（双曲正切）</strong>把结果压到 −1 和 1 之间。正负号只是教学设定。</p>
+<div class="math">hₜ = tanh(0.5 × hₜ₋₁ + xₜ)</div>
+<p><strong>试着交换主语和宾语。</strong>先盯住中间的“爱”。它两次的输入都是 0，为什么读完它以后，状态会不一样？</p>
+<div class="switch net-demo">
+<input type="radio" name="rnn" id="rnn-forward" checked>
+<input type="radio" name="rnn" id="rnn-reverse">
+<div class="controls" role="group" aria-label="切换词序"><label for="rnn-forward">我爱你</label><label for="rnn-reverse">你爱我</label></div>
+<div class="panel">
+<div class="net-chain"><div>我 · 1<strong>0.762</strong></div><span>→</span><div>爱 · 0<strong>0.363</strong></div><span>→</span><div>你 · −1<strong>−0.674</strong></div></div>
+<div class="math">h₁ = tanh(0.5 × 0 + 1) ≈ 0.762<br>h₂ = tanh(0.5 × h₁ + 0) ≈ 0.363<br>h₃ = tanh(0.5 × h₂ − 1) ≈ −0.674</div>
+</div>
+<div class="panel">
+<div class="net-chain"><div>你 · −1<strong>−0.762</strong></div><span>→</span><div>爱 · 0<strong>−0.363</strong></div><span>→</span><div>我 · 1<strong>0.674</strong></div></div>
+<div class="math">h₁ = tanh(0.5 × 0 − 1) ≈ −0.762<br>h₂ = tanh(0.5 × h₁ + 0) ≈ −0.363<br>h₃ = tanh(0.5 × h₂ + 1) ≈ 0.674</div>
+</div>
+</div>
+<p>“爱”查到的向量相同，但收到的 h₁ 不同，于是 h₂ 也不同。这里能看出词序影响状态，单凭这些数还不能断定模型理解了谁爱谁。手算时保留中间值的精度，最后再按图中位数四舍五入。</p>
+<details><summary>选读 · 如果每个词有多个分量，形状怎么对齐？</summary>
+<p>用行向量，假设词向量是 1 × 2，隐藏状态是 1 × 3。两者长度不同，先各乘一张表。输入乘 2 × 3 的表，旧状态乘 3 × 3 的表，结果都是 1 × 3。把它们和一行 1 × 3 的偏置相加，再对每个分量做 tanh。</p>
+<div class="math">hₜ = tanh(xₜ Wₓ + hₜ₋₁ Wₕ + b)</div>
+<p>Wₓ、Wₕ 和偏置 b 在各步共用。这样句子变长时，只需多算几步，无须为每个新位置准备新的权重。</p>
+</details>
+<details><summary>第 51 页的任务，分别在哪一步取结果？</summary>
+<ul><li><strong>整句分类</strong>可以读到最后，再用最终状态判断一条评论的情感。</li><li><strong>序列标注</strong>在每一步给当前位置一个标签，例如标出人名或地名。</li><li><strong>生成</strong>可以每步预测下一个词。翻译还要先读源句，再逐步生成译文，两边长度可以不同。</li></ul>
+</details>
+<h3 id="distance">隔了很多步，最早的线索还在吗？</h3>
+<p>想象先读到“我把钥匙放进蓝盒子”，过了几段话才问“钥匙在哪个盒子里”。“蓝”这条线索要穿过许多次状态更新。当前状态可能已经丢失它。训练时，从最后的问题传回到早期位置的信号也可能越来越小，这叫<a href="basics.html#part-14">梯度消失</a>。</p>
+<p>只看上面的单数值例子，每一步的旧状态先乘 0.5，tanh 的斜率又不超过 1。连续传回 10 步后，这条路径上的梯度大小至多剩下 0.5¹⁰ ≈ 0.00098 倍。这是本例的上界，其他权重也可能让梯度变大。</p>
+
+<h2 id="part-8">3. LSTM 怎样决定留多少、写多少、读多少？</h2>
+<p>第 52 页介绍的<strong>长短期记忆网络（Long Short-Term Memory，LSTM）</strong>是 RNN 的一种，最早于 1997 年提出。它每步传递两组数。<strong>细胞状态 c</strong>保存可以延续到下一步的内容，<strong>隐藏状态 h</strong>是本步提供给后续计算的表示。两者都传到下一步。</p>
+<p>可以把“门”想成可调的阀门。常见 LSTM 会根据当前输入和上一步隐藏状态，为每个分量算出介于 0 和 1 之间的门值。数值越接近 1，允许通过的部分越多。</p>
+<div class="table-wrap"><table class="component-table"><thead><tr><th scope="col">门</th><th scope="col">控制什么</th><th scope="col">接近 1 时</th></tr></thead><tbody>
+<tr><th scope="row">遗忘门 f</th><td>旧内容保留多少</td><td>大多留下</td></tr>
+<tr><th scope="row">输入门 i</th><td>候选内容写入多少</td><td>大多写入</td></tr>
+<tr><th scope="row">输出门 o</th><td>本步向外提供多少</td><td>大多可见</td></tr>
 </tbody></table></div>
-<p>三者的共同边界仍然是：一个词只有一个向量，与它出现在哪个句子无关。这正是 ELMo、BERT、GPT 要解决的问题——把向量从“查出来”变成“算出来”。</p></details>
-<p class="source">课件定位：第 34–44 页（Word2vec）、45–52 页（RNN、LSTM）、53 页（方法对比表）、54–55 页（早期注意力）。网络结构图为按课件重绘的简化示意，概率与损失数值为教学示例。</p>
+<p>候选内容 g 是网络建议写进来的新信息。只看一个分量，第一步把“留下的旧内容”和“写入的新内容”相加，第二步决定向外提供多少。</p>
+<div class="net-flow">
+<div><strong>更新细胞状态</strong><span>cₜ = f × cₜ₋₁ + i × g</span></div>
+<small>↓　先用 tanh 压缩，再经过输出门</small>
+<div><strong>得到隐藏状态</strong><span>hₜ = o × tanh(cₜ)</span></div>
+</div>
+<p>假设旧内容是 0.8，候选内容是 0.4，输入门固定为 0.25，每次都写入 0.25 × 0.4 = 0.1。先看基准，再分别改一个门。<strong>哪种操作会让 h 变小，却保住 c？</strong></p>
+<div class="switch net-demo">
+<input type="radio" name="lstm" id="lstm-base" checked>
+<input type="radio" name="lstm" id="lstm-forget">
+<input type="radio" name="lstm" id="lstm-output">
+<div class="controls" role="group" aria-label="比较三个门值设定"><label for="lstm-base">基准</label><label for="lstm-forget">少留旧内容</label><label for="lstm-output">少向外输出</label></div>
+<div class="panel">
+<div class="math">f = 0.9　i = 0.25　o = 0.8<br>cₜ = 0.9 × 0.8 + 0.1 = <strong>0.82</strong><br>hₜ = 0.8 × tanh(0.82) ≈ <strong>0.540</strong></div>
+<p>旧内容保留了 0.72，再加上新写入的 0.1。三个门分别控制不同操作，无须加起来等于 1。</p>
+</div>
+<div class="panel">
+<div class="math">f = 0.1　i = 0.25　o = 0.8<br>cₜ = 0.1 × 0.8 + 0.1 = <strong>0.18</strong><br>hₜ = 0.8 × tanh(0.18) ≈ <strong>0.142</strong></div>
+<p>只调小遗忘门，旧内容只留下 0.08。细胞状态和隐藏状态都变了。注意遗忘门的数值表示保留比例。</p>
+</div>
+<div class="panel">
+<div class="math">f = 0.9　i = 0.25　o = 0.1<br>cₜ = 0.9 × 0.8 + 0.1 = <strong>0.82</strong><br>hₜ = 0.1 × tanh(0.82) ≈ <strong>0.068</strong></div>
+<p>只调小输出门，本步的 c 仍是 0.82，h 却变小了。当前少用一条线索，也可以让它继续留在细胞状态里。</p>
+</div>
+</div>
+<details><summary>实际使用时，谁来调这些门？</summary>
+<p>练习里我们手动选门值，方便观察结果。常见 LSTM 把当前输入和上一步的 h 拼起来，各个门用各自学到的权重打分，再用 sigmoid 函数把分数变成开关的大小。分数为 0 时，门值为 0.5。分数越大，门就开得越大。权重在训练中学习，门值随输入逐步变化。</p>
+</details>
+<p>当遗忘门接近 1、写入很少时，旧内容可以沿着 c 传过许多步，梯度也有一条较容易通过的路径。LSTM 仍可能忘记信息。它和普通 RNN 都需要等前一步的状态才能完成下一步，但不同样本和一步内的矩阵运算可以并行。</p>
+
+<h2 id="part-9">4. 翻译到一半，能回头看原文吗？</h2>
+<p>第 54–55 页介绍 Bahdanau 等人在 2014 年提出的翻译注意力。负责读原文的网络叫<strong>编码器</strong>，负责写译文的网络叫<strong>解码器</strong>。早期一些模型只把整句压成一份固定长度的表示交给解码器。句子越长，细节越难保留。</p>
+<p>可以把编码器每一步的状态都留下。解码器每写一个词，先根据当前需要给各个源位置打分，再用 softmax 转成权重，最后把各位置的信息按权重相加。得到的这组数叫<strong>上下文向量</strong>。</p>
+<p>课件把源句画成 5 个位置，其中 teddy bear 合在一个框里。法语译文是 <span lang="fr">Un ours en peluche mignon lit</span>。切换要生成的词，看看哪一行权重最大。下图权重为教学假设。</p>
+<div class="switch net-demo">
+<input type="radio" name="align" id="align-cute" checked>
+<input type="radio" name="align" id="align-read">
+<div class="controls" role="group" aria-label="切换法语目标词"><label for="align-cute">mignon · 可爱的</label><label for="align-read">lit · 在读</label></div>
+<div class="panel">
+<div class="barrow"><span>A</span><div class="track"><div class="fill" style="width:5%"></div></div><span>5%</span></div>
+<div class="barrow"><span>cute</span><div class="track"><div class="fill" style="width:70%"></div></div><span>70%</span></div>
+<div class="barrow"><span>teddy bear</span><div class="track"><div class="fill" style="width:10%"></div></div><span>10%</span></div>
+<div class="barrow"><span>is</span><div class="track"><div class="fill" style="width:5%"></div></div><span>5%</span></div>
+<div class="barrow"><span>reading</span><div class="track"><div class="fill" style="width:10%"></div></div><span>10%</span></div>
+<p>生成 mignon 时，cute 的权重最大。英文形容词在熊的前面，法语形容词却可以放到后面。</p>
+</div>
+<div class="panel">
+<div class="barrow"><span>A</span><div class="track"><div class="fill" style="width:5%"></div></div><span>5%</span></div>
+<div class="barrow"><span>cute</span><div class="track"><div class="fill" style="width:5%"></div></div><span>5%</span></div>
+<div class="barrow"><span>teddy bear</span><div class="track"><div class="fill" style="width:10%"></div></div><span>10%</span></div>
+<div class="barrow"><span>is</span><div class="track"><div class="fill" style="width:10%"></div></div><span>10%</span></div>
+<div class="barrow"><span>reading</span><div class="track"><div class="fill" style="width:70%"></div></div><span>70%</span></div>
+<p>轮到 lit，reading 的权重最大。这里的 70% 表示读取这个源位置时分配的权重，不能用它判断译出 lit 的概率。</p>
+</div>
+</div>
+<details><summary>手算一次 · 权重怎样变成上下文向量？</summary>
+<p>只看各位置的同一个分量，按源句顺序假设它们是 [0.2, 0.8, 0.4, 0.2, −0.6]。两次都用这组数，改变的只有权重。</p>
+<div class="math">mignon<br>0.05 × 0.2 + 0.70 × 0.8 + 0.10 × 0.4 + 0.05 × 0.2 + 0.10 × (−0.6) = 0.56<br>lit<br>0.05 × 0.2 + 0.05 × 0.8 + 0.10 × 0.4 + 0.10 × 0.2 + 0.70 × (−0.6) = −0.31</div>
+<p>对每个分量都这样做。如果每个源状态有 d 个数，一行 1 × 5 的权重乘 5 × d 的状态矩阵，就得到 1 × d 的上下文向量。</p>
+</details>
+<p>这里是译文一侧去读原文一侧，属于<strong>交叉注意力</strong>。如果让原句里的每个位置也去读取同一句里的其他位置，就进入了下一节的<a href="attention.html#part-2">自注意力</a>。</p>
+
+<h2 id="recap">回顾 · 读到“爱”时能用到什么？</h2>
+<div class="table-wrap"><table class="component-table"><caption>结合第 53 页的方法对比</caption><thead><tr><th scope="col">方法</th><th scope="col">可以利用的信息</th></tr></thead><tbody>
+<tr><th scope="row">静态查表</th><td>两次“爱”取回同一行</td></tr>
+<tr><th scope="row">普通 RNN</th><td>当前向量和上一步的 h</td></tr>
+<tr><th scope="row">LSTM</th><td>当前向量、上一步的 h 和 c</td></tr>
+<tr><th scope="row">翻译注意力</th><td>写译文时还可按需读取各个源位置</td></tr>
+</tbody></table></div>
+<h3 id="part-10">选读 · Word2Vec 训练完保留什么？</h3>
+<p>如果下游任务只需要静态词向量，常见做法是保存输入嵌入表 W₁。上面单词输入的例子里，取出这一行就得到了隐藏向量。如果还要继续做原来的预测，就需要保留相应的输出权重。</p>
+<h3 id="part-11">选读 · 负采样为什么可以少算一些？</h3>
+<p>完整 softmax 要给词表里的每个候选打分。Skip-gram 的<strong>负采样</strong>换了一个训练问题。用真实窗口里的 (teddy, bear) 作正例，再从噪声分布里抽取词，假设得到 (teddy, apple) 和 (teddy, train) 两个负例。模型对这 3 对分别打分，学习区分语料中的配对和抽样构造的配对。</p>
+<p>抽到的词也可能恰好和 teddy 有关。负样本的标签来自抽样过程。这些独立的二分类分数没有在整个词表上归一化，不能直接当成完整的下一词概率。</p>
+<details><summary>还有哪些办法可以学静态词向量？</summary>
+<p><strong>GloVe</strong> 汇总语料里词对共同出现的次数，用向量点积加偏置去拟合共现次数的对数。<strong>fastText</strong> 还利用连续的字符片段，让拼写相近的词能共享部分信息，也有机会表示没见过的词。两者的常用静态词向量都不会随当前句子自动改变。</p>
+</details>
+<p class="source">第一讲 PDF 第 34–44 页讲 Word2Vec，第 45–51 页讲 RNN，第 52 页介绍 LSTM，第 53 页对比方法，第 54–55 页讲翻译注意力，封面计为第 1 页。76% 对照、中文递推、门值和翻译权重均为教学构造。负采样、GloVe 与 fastText 为补充阅读。</p>
 </section>

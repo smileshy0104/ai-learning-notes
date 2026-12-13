@@ -3,116 +3,140 @@ slug: architecture
 title: "编码器与解码器"
 collection: cme295
 lecture: 1
-description: "谁读源句、谁写译文，以及两种注意力如何配合。"
+description: "跟着一只泰迪熊做英法翻译，切换交叉注意力的查询，观察解码器怎样从 [BOS] 一步步写到 [EOS]。"
 order: 90
 kind: lesson
 status: published
 tags: ["Encoder","Decoder"]
 ---
 
-<section id="architecture" class="switch">
-<div class="tag">Lecture outline · Transformer architecture（课件第 64–78、102–115 页）</div>
+<section id="architecture">
+<div class="tag">第一讲 · Encoder–Decoder · PDF 第 64–78、102–115 页</div>
 
-<p>2017 年的原始 Transformer 是为机器翻译设计的。它把任务拆成两半：<strong>读懂源句</strong>和<strong>写出译文</strong>，分别交给编码器和解码器。二者都是“把同样几个子层堆 N 次”，区别在于读取范围和是否访问另一方。</p>
+<p><strong>翻译时，模型可以读完整句英文，为什么不能读完整句法文？</strong>想象你在做英译法练习。桌上有一道英文题，答题纸上刚写了 <em>Un</em>。你可以反复查看题目，也可以看看自己写过什么。接下来要填的法语词，才是不能提前看的答案。</p>
+<div class="net-flow" aria-label="英译法的第二步">
+<div><strong>题目 · 英文原句</strong><span lang="en">A cute teddy bear is reading.</span></div>
+<small>↓　原文已经给全，译文还在写</small>
+<div><strong>答题纸 · 法语开头</strong><span lang="fr">Un ___</span></div>
+</div>
+<p>2017 年原始 Transformer 把这两份工作交给两个网络。<strong>编码器（Encoder）</strong>把原文整理成一组可供查询的向量。<strong>解码器（Decoder）</strong>结合这组向量和已经写出的译文，预测下一个词元。原文也叫<strong>源序列</strong>，要生成的译文叫<strong>目标序列</strong>。</p>
 
-<h2 id="part-2">概念 1：编码器（Encoder）</h2>
-<p class="def"><strong>定义：</strong>把源语言序列的每个位置转成<strong>同时包含整句上下文</strong>的表示。它对每个位置都用双向自注意力，不加因果掩码——第 1 个词也能看到最后一个词。</p>
-<p><strong>为什么需要：</strong>翻译时，理解一句话需要前后文互证。例如判断“苹果”是水果还是公司，得看后面的“发布了新产品”。</p>
-<div class="flow"><span class="chip">源句 token</span><span class="arrow">→ embedding + 位置编码 →</span><span class="chip">自注意力（双向）</span><span class="arrow">→</span><span class="chip">FFN</span><span class="arrow">→ 重复 N 层 →</span><span class="chip">每个源位置一个上下文表示</span></div>
-<p><strong>一个常见误解：</strong>编码器不是“把整句压成一个向量”。它输出的是<strong>与源句等长的一组向量</strong>（每个位置一个），后续交叉注意力正是按需读取其中某几个位置。</p>
+<h2 id="part-2">1. 编码器读完一句话，留下几行？</h2>
+<p>先看“苹果发布了新产品”。读到“苹果”时，后面的“发布”能帮你判断这里说的是公司。原始编码器使用<strong>双向自注意力</strong>，每个位置都可以参考左边、自己和右边的有效位置。能读到某个位置，并不代表一定给它很大的权重。</p>
+<p>回到英文题。沿用<a href="end-to-end.html">端到端示例</a>的教学切法，把 <em>teddy bear</em> 合作一格，句点和结束标记各占一格，源侧不另计开始标记。下面每一格对应编码器输出中的一行。</p>
+<div class="flow" lang="en"><span class="chip">A</span><span class="chip">cute</span><span class="chip">teddy bear</span><span class="chip">is</span><span class="chip">reading</span><span class="chip">.</span><span class="chip">[EOS]</span></div>
+<p>每个词元查出嵌入向量、加上位置编码，再经过上一节的<a href="components.html#part-3">多头自注意力</a>和前馈网络（FFN）。经过多层后，<strong>每个源位置仍有一行</strong>，只是这一行已经可以包含上下文。比如 teddy bear 这一行可以带上 cute 和 reading 的信息。</p>
+<div class="math">源长度 m = 7，每行宽度 d = 4<br>编码器输入 7 × 4 → 编码器输出 7 × 4<br>一共 7 行、28 个数</div>
+<details><summary>为什么第 106 页把编码器输出画成一小块？</summary>
+<p>那是把第 104–105 页展开的整组表示缩成一个图标，方便继续画解码器。它代表一张可以逐行读取的表。换用其他分词规则时，行数跟着实际送入编码器的位置数变化。</p>
+</details>
 
-<h2 id="part-3">概念 2：解码器（Decoder）</h2>
-<p class="def"><strong>定义：</strong>根据<strong>已经生成的目标词</strong>与<strong>编码器对源句的表示</strong>，逐步预测下一个目标 token。</p>
-<p><strong>为什么需要：</strong>生成是自回归的：第 t 个词取决于前 t−1 个已生成的词。它必须同时满足两个约束——只能看左边（不能偷看答案），又能读原文。</p>
-<p>这两件事由两个不同的注意力子层完成：</p>
-<div class="table-wrap"><table><thead><tr><th>子层</th><th>Q 来自</th><th>K、V 来自</th><th>作用</th></tr></thead><tbody><tr><th>掩码自注意力</th><td>解码器当前表示</td><td>解码器当前表示（屏蔽未来）</td><td>“我已经写了什么”</td></tr><tr><th>交叉注意力</th><td>解码器当前表示</td><td>编码器输出</td><td>“原文里哪一部分对当前这个词有用”</td></tr></tbody></table></div>
-<p class="small muted">为什么交叉注意力的 K、V 来自编码器而不是解码器：解码器是在“查询”原文——它提出问题（Q），编码器提供可被匹配的特征（K）与内容（V）。</p>
-
-<h2 id="part-4">概念 3：两个堆叠怎么连接</h2>
-<svg viewBox="0 0 820 470" role="img" aria-label="编码器与解码器结构：编码器多层自注意力与前馈网络，解码器为掩码自注意力、交叉注意力与前馈网络" style="width:100%;max-width:820px;display:block;margin:16px auto">
-<defs>
-<marker id="a-arrow" markerWidth="9" markerHeight="9" refX="7" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 Z" fill="#2166cd"/></marker>
-<marker id="a-arrow2" markerWidth="9" markerHeight="9" refX="7" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 Z" fill="#c0392b"/></marker>
-</defs>
-<text x="150" y="22" text-anchor="middle" font-size="15" fill="#193049" font-weight="600">编码器（读源句）</text>
-<text x="640" y="22" text-anchor="middle" font-size="15" fill="#193049" font-weight="600">解码器（写译文）</text>
-<rect x="55" y="40" width="190" height="42" rx="8" fill="#f6f9fd" stroke="#2166cd"/><text x="150" y="67" text-anchor="middle" font-size="13" fill="#193049">源句 embedding ＋ 位置编码</text>
-<rect x="55" y="100" width="190" height="118" rx="10" fill="#edf4ff" stroke="#2166cd" stroke-dasharray="4 3"/>
-<text x="150" y="120" text-anchor="middle" font-size="12" fill="#53677b">× N 层</text>
-<rect x="70" y="130" width="160" height="32" rx="6" fill="#fff" stroke="#2166cd"/><text x="150" y="151" text-anchor="middle" font-size="13" fill="#193049">自注意力（双向）</text>
-<rect x="70" y="172" width="160" height="32" rx="6" fill="#fff" stroke="#2166cd"/><text x="150" y="193" text-anchor="middle" font-size="13" fill="#193049">前馈网络 FFN</text>
-<text x="150" y="238" text-anchor="middle" font-size="11" fill="#53677b">每层都含残差连接＋归一化</text>
-<rect x="55" y="252" width="190" height="44" rx="8" fill="#eff8f0" stroke="#2e7d32"/>
-<text x="150" y="271" text-anchor="middle" font-size="12" fill="#193049">编码器输出：每个源位置</text>
-<text x="150" y="287" text-anchor="middle" font-size="12" fill="#193049">都有一个上下文表示</text>
-<rect x="545" y="40" width="190" height="42" rx="8" fill="#fff8ec" stroke="#db8b16"/><text x="640" y="60" text-anchor="middle" font-size="13" fill="#193049">已生成的目标 token</text>
-<text x="640" y="75" text-anchor="middle" font-size="11" fill="#53677b">＋ 位置编码</text>
-<rect x="545" y="100" width="190" height="198" rx="10" fill="#fff6e6" stroke="#db8b16" stroke-dasharray="4 3"/>
-<text x="640" y="120" text-anchor="middle" font-size="12" fill="#53677b">× N 层</text>
-<rect x="560" y="132" width="160" height="34" rx="6" fill="#fff" stroke="#db8b16"/><text x="640" y="154" text-anchor="middle" font-size="12" fill="#193049">掩码自注意力（只看左边）</text>
-<rect x="560" y="176" width="160" height="34" rx="6" fill="#fff" stroke="#c0392b"/><text x="640" y="198" text-anchor="middle" font-size="12" fill="#193049">交叉注意力（读编码器）</text>
-<rect x="560" y="220" width="160" height="34" rx="6" fill="#fff" stroke="#db8b16"/><text x="640" y="242" text-anchor="middle" font-size="12" fill="#193049">前馈网络 FFN</text>
-<text x="640" y="280" text-anchor="middle" font-size="11" fill="#53677b">每层都含残差连接＋归一化</text>
-<rect x="545" y="316" width="190" height="40" rx="8" fill="#f6f9fd" stroke="#2166cd"/><text x="640" y="341" text-anchor="middle" font-size="12" fill="#193049">线性层 → softmax → 下一个 token</text>
-<path d="M150 82 V100" fill="none" stroke="#2166cd" stroke-width="2" marker-end="url(#a-arrow)"/>
-<path d="M150 218 V252" fill="none" stroke="#2166cd" stroke-width="2" marker-end="url(#a-arrow)"/>
-<path d="M640 82 V100" fill="none" stroke="#db8b16" stroke-width="2" marker-end="url(#a-arrow)"/>
-<path d="M640 298 V316" fill="none" stroke="#db8b16" stroke-width="2" marker-end="url(#a-arrow)"/>
-<path d="M245 274 C 330 274 480 236 560 196" fill="none" stroke="#c0392b" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#a-arrow2)"/>
-<text x="404" y="330" text-anchor="middle" font-size="12" fill="#c0392b">红线：Q 来自解码器，K、V 来自编码器输出</text>
-<text x="404" y="348" text-anchor="middle" font-size="11" fill="#53677b">即“解码器提问，编码器提供可匹配的特征与内容”</text>
-<text x="410" y="440" text-anchor="middle" font-size="12" fill="#53677b">左半部分负责“读原文”；右半部分在“写译文”时反复运行</text>
-</svg>
-<p>三个容易忽略的细节：</p>
-<ul><li><strong>编码器的输出会被每一层解码器重复读取</strong>，不是只传给第一层。</li><li><strong>解码器每层都有三块</strong>：掩码自注意力 → 交叉注意力 → FFN，每块后面都接残差与归一化。</li><li><strong>编码器和解码器的层数可以相同</strong>（论文 base 用 N = 6），但参数不共享。</li></ul>
-<p>论文 base 配置：N = 6、d_model = 512、h = 8、d_ff = 2048、d_k = d_v = 64，参数量约 6.5×10⁷。</p>
-
-<h2 id="part-5">概念 4：一次完整翻译的数据流</h2>
-<div class="table-wrap"><table><thead><tr><th>步骤</th><th>做什么</th><th>形状（base 配置，源长 m、目标长 n）</th></tr></thead><tbody>
-<tr><td>①</td><td>源句分词 → embedding ＋ 位置编码</td><td>m × 512</td></tr>
-<tr><td>②</td><td>编码器 N 层：自注意力 → FFN</td><td>m × 512</td></tr>
-<tr><td>③</td><td>编码器输出（每个源位置一个表示）</td><td>m × 512</td></tr>
-<tr><td>④</td><td>解码器输入：<code>[BOS]</code> ＋ 已生成词，加位置编码</td><td>n × 512</td></tr>
-<tr><td>⑤</td><td>掩码自注意力（只看左侧）</td><td>n × 512</td></tr>
-<tr><td>⑥</td><td>交叉注意力：Q 来自 ⑤，K/V 来自 ③</td><td>n × 512</td></tr>
-<tr><td>⑦</td><td>FFN；重复 N 层</td><td>n × 512</td></tr>
-<tr><td>⑧</td><td>线性投影到词表 V → softmax → 下一个 token 的概率</td><td>n × V</td></tr>
+<h2 id="part-3">2. 解码器写完 Un，能看哪些内容？</h2>
+<p>解码器开始时先收到 <a href="tokens.html#part-4">[BOS] 开始标记</a>。选出第一个词 Un 以后，输入变成 <strong>[BOS] Un</strong>。这一段已有的文字叫<strong>前缀</strong>。预测下一个词时，解码器依次处理两个问题。</p>
+<ol>
+<li><strong>我已经写了什么？</strong>掩码自注意力让 Un 这个位置读取 [BOS] 和 Un 自己。它看不到右边还要预测的 ours。</li>
+<li><strong>原文有什么相关线索？</strong>交叉注意力让这个位置查询全部 7 行英文表示，包括位置靠后的 reading。</li>
+</ol>
+<p>两种注意力都用<a href="attention.html#roles">查询 Q、键 K、值 V</a>。Q 表示当前想找什么，K 用来匹配，V 提供要读出的内容。区分它们时，先问“谁提问，谁提供资料”。</p>
+<div class="table-wrap"><table class="component-table"><caption>三次读取，三种范围</caption><thead><tr><th scope="col">注意力</th><th scope="col">Q 来自</th><th scope="col">K、V 来自及可读范围</th></tr></thead><tbody>
+<tr><th scope="row">编码器自注意力</th><td>源侧</td><td>源侧全部有效位置</td></tr>
+<tr><th scope="row">解码器自注意力</th><td>目标侧</td><td>目标侧当前位置及以前</td></tr>
+<tr class="selected"><th scope="row">交叉注意力</th><td>目标侧</td><td>源侧全部有效位置</td></tr>
 </tbody></table></div>
-<p>注意上表第 ⑥ 步的矩阵形状：Q 是 n × d_k，K 是 m × d_k，所以分数矩阵是 <strong>n × m</strong>——行是“正在写的词”，列是“原文的每个位置”。这也解释了长原文为什么会增加解码开销。</p>
+<details><summary>自测 · 解码器看得见 Un，为什么没有偷看答案？</summary><p>这一行的输入是 Un，目标却是它后面的 ours。输入与答案错开一格。即使训练时整句译文都在电脑里，因果掩码也会挡住这一行右边的法语词。英文原句本来就是题目，可以读完。</p></details>
 
-<h2 id="part-6">概念 5：生成是循环，不是一次吐出一整句</h2>
-<p>训练时目标文本已知，可以把整句喂进去、用因果掩码并行算损失；<strong>推理时没有答案</strong>，只能一步一步来：</p>
-<input type="radio" name="gen" id="gen-1" checked>
-<input type="radio" name="gen" id="gen-2">
-<input type="radio" name="gen" id="gen-3">
-<input type="radio" name="gen" id="gen-4">
-<div class="controls" role="group" aria-label="生成步骤"><span>第几步：</span><label for="gen-1">第 1 步</label><label for="gen-2">第 2 步</label><label for="gen-3">第 3 步</label><label for="gen-4">第 4 步</label></div>
-<div class="panel panel-gen1">
-<div class="flow"><span class="chip">[BOS]</span><span class="chip muted-chip">？</span></div>
-<p>解码器读完这 1 个位置后，输出层给整个词表打分，概率最高的是 <strong>Un</strong>。</p>
-<p class="small muted">第一步只有起始标记作为输入，模型给出第一个词。</p>
+<h2 id="part-4">3. 编码器的输出接到解码器哪里？</h2>
+<p>先从上往下看两列，再沿横箭头看一次。两列都从词嵌入加位置编码开始。左边先读完原文，右边每一层都在交叉注意力处读取左边的最终输出。</p>
+<div class="translation-map" role="group" aria-label="编码器最终输出给解码器每层的交叉注意力提供键和值">
+<div><strong>编码器</strong><small>英文原句</small></div><span></span><div><strong>解码器</strong><small>[BOS] Un</small></div>
+<div>↓ 双向自注意力<small>↓ FFN</small></div><span></span><div>↓ 掩码自注意力<small>↓ 提供 Q</small></div>
+<div class="bridge">最终输出<small>每个源位置一行</small></div><span>K、V →</span><div class="bridge">交叉注意力<small>读取原文</small></div>
+<div>↓ FFN<small>最后一层后给词表打分</small></div>
 </div>
-<div class="panel panel-gen2">
-<div class="flow"><span class="chip">[BOS]</span><span class="chip">Un</span><span class="chip muted-chip">？</span></div>
-<p>解码器读完这 2 个位置后，输出层给整个词表打分，概率最高的是 <strong>ours</strong>。</p>
-<p class="small muted">把刚生成的 Un 接到输入末尾，再预测下一个词。</p>
-</div>
-<div class="panel panel-gen3">
-<div class="flow"><span class="chip">[BOS]</span><span class="chip">Un</span><span class="chip">ours</span><span class="chip muted-chip">？</span></div>
-<p>解码器读完这 3 个位置后，输出层给整个词表打分，概率最高的是 <strong>en</strong>。</p>
-<p class="small muted">每多一个词，解码器的输入就长一格。</p>
-</div>
-<div class="panel panel-gen4">
-<div class="flow"><span class="chip">[BOS]</span><span class="chip">Un</span><span class="chip">ours</span><span class="chip">en</span><span class="chip muted-chip">？</span></div>
-<p>解码器读完这 4 个位置后，输出层给整个词表打分，概率最高的是 <strong>peluche</strong>。</p>
-<p class="small muted">注意：之前生成的词可以被反复读取，因为它们都在左侧。</p>
-</div>
-<p>直到模型输出 <code>[EOS]</code>（或达到长度上限）才停止。这也是“训练能并行、生成要串行”的原因。</p>
+<p>“堆叠 N 层”是把一层的结果送进下一层。编码器每层有 2 个子层，解码器每层有 3 个。原始模型在每个子层后都做<a href="components.html#part-5">残差相加与归一化</a>，图中省略了这些步骤。</p>
+<p><strong>原文不变，读法可以变。</strong>翻译这句话时，编码器通常只需运行一次。每层解码器都用自己的权重，把同一份编码器最终输出投影成该层的 K、V。并没有要求解码器第 2 层只能读编码器第 2 层。</p>
+<details><summary>选读 · 论文里的 6 层和 8 个头怎么区分？</summary>
+<p>原始 base 配置中，编码器和解码器各有 6 层，沿深度依次计算，各层有各自的子层权重。一次多头注意力内部有 8 个并行的头，每头键和值宽 64，拼接得到 8 × 64 = 512 维。FFN 临时扩到 2048 维，再回到 512。层数、头数和生成步数分别数不同的东西。</p>
+</details>
 
-<h2 id="part-7">概念 6：三种架构 = 保留了这个结构的哪几块</h2>
-<div class="table-wrap"><table><thead><tr><th>架构</th><th>保留的部分</th><th>典型模型</th><th>擅长</th></tr></thead><tbody><tr><th>Encoder–Decoder</th><td>①～⑧ 全部</td><td>原始 Transformer、T5、BART</td><td>翻译、摘要等“输入→输出”转换</td></tr><tr><th>Encoder-only</th><td>①～③，双向读取</td><td>BERT</td><td>分类、抽取、检索等理解任务</td></tr><tr><th>Decoder-only</th><td>④～⑧，去掉交叉注意力</td><td>GPT、LLaMA、Qwen</td><td>续写、对话，也能用生成方式做理解任务</td></tr></tbody></table></div>
-<p>第一讲讲的是第一行。今天的主流模型多是第三行：<strong>没有独立编码器，输入直接作为序列的一部分参与自注意力</strong>。</p>
+<h2 id="part-5">4. 交叉注意力的矩阵为什么是长方形？</h2>
+<p>把 [BOS] 和 Un 一起送入解码器。目标侧有 <strong>n = 2</strong> 个位置，每个位置提出一个查询。源侧有 <strong>m = 7</strong> 行可查。一个头要做 2 × 7 = 14 次匹配。每一行独立做 softmax，得到一组加起来为 1 的读取权重。</p>
+<p>切换两次查询。为了让手机上也能读清楚，下表把选中的一行权重竖着列出来。每个源位置只展示值向量中的同一个分量。权重和数值都是教学构造。</p>
+<div class="switch net-demo cross-read">
+<input type="radio" name="query-row" id="query-start" checked>
+<input type="radio" name="query-row" id="query-un">
+<div class="controls" role="group" aria-label="选择交叉注意力的查询行"><label for="query-start">第 1 行 · [BOS]</label><label for="query-un">第 2 行 · Un</label></div>
+<div class="panel">
+<div class="table-wrap"><table class="component-table"><caption>用 [BOS] 的查询，准备预测 Un</caption><thead><tr><th scope="col">源位置</th><th scope="col">权重</th><th scope="col">值分量</th><th scope="col">乘积</th></tr></thead><tbody>
+<tr class="selected"><th scope="row">A</th><td>40%</td><td>1</td><td>0.40</td></tr>
+<tr><th scope="row">cute</th><td>10%</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">teddy bear</th><td>20%</td><td>2</td><td>0.40</td></tr>
+<tr><th scope="row">is</th><td>10%</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">reading</th><td>10%</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">.</th><td>5%</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">[EOS]</th><td>5%</td><td>0</td><td>0</td></tr>
+</tbody></table></div>
+<div class="math">读出的分量 = 0.40 × 1 + 0.20 × 2 = <strong>0.80</strong></div>
+</div>
+<div class="panel">
+<div class="table-wrap"><table class="component-table"><caption>用 Un 的查询，准备预测 ours</caption><thead><tr><th scope="col">源位置</th><th scope="col">权重</th><th scope="col">值分量</th><th scope="col">乘积</th></tr></thead><tbody>
+<tr><th scope="row">A</th><td>10%</td><td>1</td><td>0.10</td></tr>
+<tr><th scope="row">cute</th><td>10%</td><td>0</td><td>0</td></tr>
+<tr class="selected"><th scope="row">teddy bear</th><td>60%</td><td>2</td><td>1.20</td></tr>
+<tr><th scope="row">is</th><td>5%</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">reading</th><td>5%</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">.</th><td>5%</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">[EOS]</th><td>5%</td><td>0</td><td>0</td></tr>
+</tbody></table></div>
+<div class="math">读出的分量 = 0.10 × 1 + 0.60 × 2 = <strong>1.30</strong></div>
+</div>
+</div>
+<p>两次查询读的是同一张表，权重不同，读出的分量就从 0.80 变成 1.30。<strong>1.30 可以大于 1，因为它是向量分量。</strong>同样，teddy bear 的 60% 是读取权重，不能说模型有 60% 的概率写出 ours。</p>
+<details><summary>顺着矩阵算 · 为什么输入 7 行，读出来却是 2 行？</summary>
+<p>假设只用一个头，查询、键、值各宽 4。Kᵀ 表示把 K 的行列交换。每个查询与所有键做点积，除以 √4 = 2，再按行做 softmax。</p>
+<div class="math">Q（2 × 4）乘 Kᵀ（4 × 7）→ 分数 2 × 7<br>权重（2 × 7）乘 V（7 × 4）→ 结果 2 × 4</div>
+<p>每个查询读回一行。把两侧长度换成 n 和 m，编码器自注意力的分数是 m × m，解码器自注意力是 n × n，交叉注意力是 n × m。这里写的是完整前缀的形状。缓存已有结果时，生成下一词通常只需计算最新的一行查询。</p>
+</details>
+<details><summary>从原文到词表 · 最后一行怎样变成下一个词？</summary>
+<div class="table-wrap"><table class="component-table"><caption>沿用宽度 4 的教学例子</caption><thead><tr><th scope="col">处理阶段</th><th scope="col">形状</th></tr></thead><tbody>
+<tr><th scope="row">原文嵌入加位置 → 编码器输出</th><td>7 × 4 → 7 × 4</td></tr>
+<tr><th scope="row">[BOS] Un 嵌入加位置 → 掩码自注意力</th><td>2 × 4 → 2 × 4</td></tr>
+<tr><th scope="row">交叉注意力 → FFN → 剩余解码层</th><td>2 × 4 → 2 × 4</td></tr>
+<tr><th scope="row">线性层给词表中每个候选打分</th><td>2 × 词表大小</td></tr>
+</tbody></table></div>
+<p>输出层的 softmax 在<strong>候选词</strong>之间分配概率。假设最后一行只有 3 个候选 ours、lit、[EOS]，分数是 [ln(6), ln(3), 0]。取指数得 [6, 3, 1]，除以总和 10 得 [0.6, 0.3, 0.1]。若取概率最大的词，就写下 ours。</p>
+<p>这里故意让 ours 的概率也等于 60%。这是另设的输出分数，和源位置的 60% 没有必然联系。</p>
+</details>
 
-<div class="note"><strong>两处 softmax，两个用途：</strong>注意力里的 softmax 在“可读取的位置”上归一化，决定读多少；输出层的 softmax 在“整个词表”上归一化，决定下一个词是哪个。</div>
-<p class="source">课件定位：第 64–78、102–115 页。结构图按课件重绘；base 配置数字与形状推导为补充说明。三种架构的对比在后面的“补充展望”中也有对应表格。</p>
+<h2 id="part-6">5. 从 [BOS] 到 [EOS]，每一步多了什么？</h2>
+<p>沿用课件第 114 页的译文顺序。目标侧把句末标点留给最后的排版，不单列一步。点击步数，观察箭头左边的输入和右边本步选出的词。每一步都可以读取同一份英文编码结果。</p>
+<div class="switch decode-steps">
+<div class="controls" role="group" aria-label="选择生成步数"><label for="gen-1"><input type="radio" name="gen" id="gen-1" checked>1</label><label for="gen-2"><input type="radio" name="gen" id="gen-2">2</label><label for="gen-3"><input type="radio" name="gen" id="gen-3">3</label><label for="gen-4"><input type="radio" name="gen" id="gen-4">4</label><label for="gen-5"><input type="radio" name="gen" id="gen-5">5</label><label for="gen-6"><input type="radio" name="gen" id="gen-6">6</label><label for="gen-7"><input type="radio" name="gen" id="gen-7">7</label></div>
+<div class="panel panel-gen1"><div>[BOS] → <strong>Un</strong></div><p>还没有法语正文。开始标记提供第一个查询位置。</p></div>
+<div class="panel panel-gen2"><div>[BOS] Un → <strong>ours</strong></div><p>把上一步的 Un 接回来。ours 是法语里的“熊”。</p></div>
+<div class="panel panel-gen3"><div>[BOS] Un ours → <strong>en</strong></div><p>前缀已有 3 个位置。下一步要接着写出“毛绒”的意思。</p></div>
+<div class="panel panel-gen4"><div>[BOS] Un ours en → <strong>peluche</strong></div><p>一个英文片段 teddy bear 在这里用了 3 个法语词 ours en peluche。</p></div>
+<div class="panel panel-gen5"><div>[BOS] Un ours en peluche → <strong>mignon</strong></div><p>现在才写“可爱的”。英文的 cute 在熊前面，法语的 mignon 在熊后面。</p></div>
+<div class="panel panel-gen6"><div>[BOS] Un ours en peluche mignon → <strong>lit</strong></div><p>lit 表达“正在读”。源句的 is reading 在这里用一个词表达。</p></div>
+<div class="panel panel-gen7"><div>[BOS] Un ours en peluche mignon lit → <strong>[EOS]</strong></div><p>读到结束标记就停。展示译文时去掉边界标记，得到 <span lang="fr">Un ours en peluche mignon lit.</span></p></div>
+</div>
+<p>每次把刚选出的词接回输入，再预测下一项，这叫<strong>自回归生成</strong>。通常遇到 [EOS] 或达到长度上限就停止。这里演示一种可能的生成路径，并未实际运行翻译模型。</p>
+<h3 id="shift">训练时，为什么能同时算这么多步？</h3>
+<p>训练时有参考译文，可以把正确前缀提供给模型，这叫 <strong>Teacher forcing</strong>。让输入与目标错开一格，再用因果掩码限制每一行的可见范围。以下只列前 3 行。</p>
+<div class="table-wrap"><table class="component-table"><thead><tr><th scope="col">输入位置</th><th scope="col">能读到的法语前缀</th><th scope="col">预测目标</th></tr></thead><tbody>
+<tr><th scope="row">1 · [BOS]</th><td>[BOS]</td><td>Un</td></tr>
+<tr class="selected"><th scope="row">2 · Un</th><td>[BOS] Un</td><td>ours</td></tr>
+<tr><th scope="row">3 · ours</th><td>[BOS] Un ours</td><td>en</td></tr>
+</tbody></table></div>
+<p>训练时第 3 行用的是参考答案里的 ours，即使第 2 行猜错也能同时计算。生成时若第 2 步选了别的词，第 3 步就得接着那个词继续。<strong>能否提前拿到前缀</strong>，决定了这些位置能否一起算。</p>
+
+<h2 id="part-7">6. 为什么 GPT 没有独立编码器也能翻译？</h2>
+<p>关键是原文放在哪里。原始架构把英文交给独立编码器，GPT 这类模型可以把翻译指令和英文放在前缀里。轮到写法语时，英文已经在左边，因果自注意力就可以读取它。</p>
+<div class="table-wrap"><table class="component-table"><caption>三种常见架构 · 补充对照</caption><thead><tr><th scope="col">架构与例子</th><th scope="col">怎样使用输入</th></tr></thead><tbody>
+<tr><th scope="row">编码器–解码器<br>T5、BART</th><td>编码器读原文，解码器通过交叉注意力读取它，适合翻译、摘要。</td></tr>
+<tr><th scope="row">仅编码器<br>BERT</th><td>双向读取输入，利用各位置或整句的表示做抽取、分类、检索。</td></tr>
+<tr><th scope="row">仅解码器<br>GPT、Llama、Qwen</th><td>提示与回答排在同一序列中，用因果自注意力续写，可做对话和翻译。</td></tr>
+</tbody></table></div>
+<p><strong>回到开头。</strong>预测 ours 时，Un 可以看见自己和完整英文，却看不见后面的法语答案。下一节动手画出<a href="mask.html#next-token">因果掩码的每一行</a>。</p>
+<p class="source">第一讲 PDF 第 64–72 页介绍编码器、解码器与输出层，第 73–78 页讲组成与训练技巧，第 102–115 页展示翻译流程，封面计为第 1 页。分词约定、手算权重与分数、结构简图和架构对照为教学补充。</p>
 </section>

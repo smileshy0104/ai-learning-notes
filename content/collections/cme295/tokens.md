@@ -3,7 +3,7 @@ slug: tokens
 title: "分词、词表与特殊 Token"
 collection: cme295
 lecture: 1
-description: "粒度选择、BPE、BOS、EOS 与填充。"
+description: "跟着“小狗爱玩球”从文字查到编号，再动手切分英文、补齐短句，看看 BPE 怎样从语料里学出 read。"
 order: 40
 kind: lesson
 status: published
@@ -11,97 +11,127 @@ tags: ["Tokenizer","BPE"]
 ---
 
 <section id="tokens" class="switch">
-<div class="tag">Lecture outline · Tokenization（课件第 24–31 页）</div>
+<div class="tag">第一讲 · Tokenization · PDF 第 24–31 页</div>
 
-<p>模型不能直接把一段文字拿去做矩阵乘法。第一步是把文字切成 <strong>token（词元）</strong>，然后给每个 token 一个编号。token 可以是完整单词、单词的一部分或标点。</p>
-<div class="math">原文：A cute teddy bear is reading.</div>
+<p><strong>“小狗爱玩球”有 5 个汉字，输入模型时也一定要占 5 个位置吗？</strong>上一节把它切成了“小狗 / 爱 / 玩球”。沿用这套切法，模型只需要 3 个位置。先看看文字怎样变成模型收到的数字。</p>
+<h2 id="token-ids">1. 一个 token 怎样变成一个编号？</h2>
+<p>把一段文字切成一串小块，每一块叫一个<strong>词元（token）</strong>，在输入序列里占一个位置。把能用的词元列成一张表，每项配一个编号（ID），就是<strong>词表（vocabulary）</strong>。负责按照规则切分文字、查出编号的程序叫<strong>分词器（tokenizer）</strong>。</p>
+<div class="table-wrap"><table class="component-table"><caption>教学词表，先只看这 5 项</caption><thead><tr><th scope="row">词元</th><th scope="col">小猫</th><th scope="col">小狗</th><th scope="col">爱</th><th scope="col">睡觉</th><th scope="col">玩球</th></tr></thead>
+<tbody><tr><th scope="row">ID</th><td>0</td><td>1</td><td>2</td><td>3</td><td>4</td></tr></tbody></table></div>
+<div class="token-lookup" aria-label="每个词元下方是它的编号"><div>小狗<strong>1</strong></div><div>爱<strong>2</strong></div><div>玩球<strong>4</strong></div></div>
+<p>按顺序查表，得到 <strong>[1, 2, 4]</strong>，这个过程叫编码（encode）。反过来，按编号找回文字并拼接，叫解码（decode）。编号只用来找表里的那一项，4 比 1 大并不表示“玩球”比“小狗”更重要。</p>
+<p class="def"><strong>词表大小 V</strong> 数的是一共能用多少种词元，本例 V = 5。<strong>序列长度 n</strong> 数的是这一次实际用了多少个位置，本例 n = 3。重复出现的词元每次都占一个位置。</p>
+<details><summary>试一试 · [1, 2, 1] 读出来是什么？用了几种词元？</summary>
+<p>“小狗爱小狗”。编号 1 出现两次，所以用了 2 种词元、3 个位置。词表还是原来的 5 项。想接着算向量时，编号 1 会两次查到同一行初始向量。</p>
+</details>
+
+<h2 id="granularity">2. 同一句英文，为什么能切出三种长度？</h2>
+<p>试着切换下方的按钮，观察 <strong>reading</strong> 占了几格。每个方框表示一个 token。这里按课件第 25–27 页的思路做教学切分，暂不加开始和结束标记。</p>
+<div class="math" lang="en">A cute teddy bear is reading.</div>
 <input type="radio" name="tok" id="tok-word" checked>
 <input type="radio" name="tok" id="tok-sub">
 <input type="radio" name="tok" id="tok-char">
-<div class="controls" role="group" aria-label="分词方式"><label for="tok-word">按词</label><label for="tok-sub">按子词</label><label for="tok-char">按字符</label></div>
+<div class="controls" role="group" aria-label="选择切分单位"><label for="tok-word">按词</label><label for="tok-sub">按子词</label><label for="tok-char">按字符</label></div>
 <div class="panel panel-word">
+<p><strong>7 个 token</strong>。6 个单词加 1 个句点，空格只用于分隔。reading 占 1 格。这样很直观，但如果词表只收录了 read，遇到 reading 就需要额外的处理规则。</p>
 <div class="flow"><span class="chip">A</span><span class="chip">cute</span><span class="chip">teddy</span><span class="chip">bear</span><span class="chip">is</span><span class="chip">reading</span><span class="chip">.</span></div>
-<p>序列长度：<strong>7 个 token</strong>。完整单词各占一个 token，标点单独处理。实际词级系统还要规定大小写、数字和未知词的处理方式。</p>
 </div>
 <div class="panel panel-sub">
+<p><strong>9 个 token</strong>。teddy 拆成 ted 和 dy，reading 拆成 read 和 ing，各比原来多 1 格，所以 7 + 2 = 9。第 27 页用 <code>##</code> 标记接在词内的片段，图中省略了这个前缀。</p>
 <div class="flow"><span class="chip">A</span><span class="chip">cute</span><span class="chip">ted</span><span class="chip">dy</span><span class="chip">bear</span><span class="chip">is</span><span class="chip">read</span><span class="chip">ing</span><span class="chip">.</span></div>
-<p>序列长度：<strong>9 个 token</strong>。示意：teddy 拆成 ted + dy，reading 拆成 read + ing。同一小块会在不同单词之间复用，于是词表不必列出所有完整单词。</p>
 </div>
 <div class="panel panel-char">
+<p><strong>29 个 token</strong>。逐个字符数，23 个字母、5 个空格和 1 个句点。␠ 表示空格。reading 独占 7 格。只要这些字符都在词表里，就能拼出没见过的单词。</p>
 <div class="flow"><span class="chip">A</span><span class="chip">␠</span><span class="chip">c</span><span class="chip">u</span><span class="chip">t</span><span class="chip">e</span><span class="chip">␠</span><span class="chip">t</span><span class="chip">e</span><span class="chip">d</span><span class="chip">d</span><span class="chip">y</span><span class="chip">␠</span><span class="chip">b</span><span class="chip">e</span><span class="chip">a</span><span class="chip">r</span><span class="chip">␠</span><span class="chip">i</span><span class="chip">s</span><span class="chip">␠</span><span class="chip">r</span><span class="chip">e</span><span class="chip">a</span><span class="chip">d</span><span class="chip">i</span><span class="chip">n</span><span class="chip">g</span><span class="chip">.</span></div>
-<p>序列长度：<strong>29 个 token</strong>。␠ 表示空格。基础符号很少，任何句子都能拼出来，但同一句话占用的位置变多，计算也随之增加。</p>
 </div>
-<div class="note">观察两个量：<strong>词表大小</strong>是“总共有多少种可用的小块”；<strong>序列长度</strong>是“这句话用了多少个小块”。这里能直接看到的是后者。</div>
-<p class="small muted">三种切法仅用于比较。真实 BPE 的切分由词表与合并规则决定，空格也有具体的编码方式；这里的“按子词”不执行 BPE 训练。</p>
-<details><summary>想一想：为什么不把每个句子都当成一个 token？</summary><p>可能出现的句子太多，有限词表无法列举。把文本切成可重复使用的小块，能用有限词表组合出大量表达。另一端，如果切得非常细，序列会变长，计算也会增加。</p></details>
-<h2 id="part-2">特殊 token：不是普通文字，却有固定作用</h2>
-<p>词表里除了普通文字块，还预留了一些带固定含义的<strong>特殊 token（special token）</strong>。它们像句子里的“功能标记”，告诉模型这段内容从哪里开始、到哪里结束，或者某个位置其实没有内容。</p>
-<div class="table-wrap"><table><thead><tr><th>特殊 token</th><th>名称</th><th>作用</th><th>例子</th></tr></thead><tbody><tr><td>[UNK]</td><td>Unknown，未知词</td><td>表示词表里没有这个片段</td><td>拼错的词被替换为 [UNK]</td></tr><tr><td>[BOS]</td><td>Beginning of sequence，序列开始</td><td>告诉模型“从这里开始”</td><td>生成时先输入 [BOS]</td></tr><tr><td>[EOS]</td><td>End of sequence，序列结束</td><td>告诉模型“这里结束了”</td><td>模型输出 [EOS] 时停止生成</td></tr><tr><td>[PAD]</td><td>Padding，填充</td><td>把短句补到统一起见长度，其位置不参与实际内容</td><td>把 4 个 token 的句子补齐到 8 个</td></tr></tbody></table></div>
-<h3 id="part-3">例 1：词表里没有的词</h3>
-<p>假设词表只有四个 token：<code>teddy bear</code>、<code>cute bear</code>、<code>bear</code>、<code>[UNK]</code>。输入写成了 <code>tedi bear</code>（少了一个 d），前两个字符组合不在词表里，于是：</p>
-<div class="flow"><span class="chip">tedi</span><span class="arrow">→ 词表里找不到 →</span><span class="chip">[UNK]</span><span class="arrow">+</span><span class="chip">bear</span></div>
-<p>这样模型至少知道“这里有个东西，但我不认识”，而不是直接丢弃。现代使用字节级子词的分词器能让常见文字片段都落在词表内，所以遇到普通拼写错误时往往不需要 [UNK]。</p>
-<h3 id="part-4">例 2：开始与结束</h3>
-<p>生成文本时，需要告诉模型从哪里开始，也需要模型告诉我们何时停下：</p>
-<div class="flow"><span class="chip">[BOS]</span><span class="chip">What</span><span class="chip">a</span><span class="chip">cute</span><span class="chip">teddy bear</span><span class="chip">!</span><span class="chip">[EOS]</span></div>
-<p>[BOS] 是<strong>输入</strong>的第一个位置，用来启动生成；[EOS] 是模型应当<strong>输出</strong>的结束信号。两者不是同一件事。</p>
-<h3 id="part-5">例 3：为什么需要填充</h3>
-<p>同一批数据里句子长短不一。硬件喜欢整齐的矩阵，所以常把短句补齐到相同长度。下面切换看一下：</p>
+<p>三个按钮改变了切分规则，原句始终相同。按词切，常见单词用的位置少。按字符切，字母容易复用，但序列更长。<strong>子词</strong>把一些常见组合保留成一块，遇到生词时还可以用小块拼起来。</p>
+<p class="small muted">这里按词和按子词时都省略了分隔空格，按字符时保留空格。真实分词器也可能把前导空格和后面的文字编在一起。上面的 7、9、29 是这三种示意规则的结果。</p>
+<details><summary>为什么不直接把每句话存成一个 token？</summary>
+<p>新句子几乎无穷无尽。只存整句时，改一个字就可能查不到。复用小块，有限的词表就能组成很多从未见过的句子。</p>
+</details>
+
+<h2 id="part-2">3. 特殊 token 在什么时候出现？</h2>
+<p>有些编号留给了<strong>特殊 token</strong>。它们记录序列边界、未知片段或补齐的位置。下面换用课件的英文例子，每个方括号标记都按一个 token 计。</p>
+<h3 id="part-3">[UNK] · 这段文字查不到怎么办？</h3>
+<p><strong>词表里找不到整个单词，就一定要用 [UNK] 吗？</strong>不一定。还要看分词器能不能把它拆成词表里已有的片段。</p>
+<p>第 28 页的小词表只有 <code>teddy</code>、<code>cute</code>、<code>bear</code> 和 <code>[UNK]</code>。假设分词器只能按整词查表。把 <code>teddy</code> 拼成 <code>tedi</code> 后，分词器查不到这个词，也不能再拆，就用<strong>未知词标记 [UNK]（unknown）</strong>代替它。</p>
+<div class="math">teddy bear → teddy | bear<br>tedi bear → [UNK] | bear</div>
+<p>模型收到的是 <code>[UNK] | bear</code>。它知道 <code>bear</code> 前面有个未知词，但仅凭 <code>[UNK]</code> 无法还原出 <code>tedi</code> 的拼写。</p>
+<p>再看一个教学示例。如果词表里还收录了 <code>t</code>、<code>e</code>、<code>d</code>、<code>i</code>，分词器也允许按字母拆分，那么同一句话就可以表示为 <code>t | e | d | i | bear</code>。这样既保留了原来的拼写，也用不上 <code>[UNK]</code>。</p>
+<details><summary>如果连这个字都没见过呢？</summary>
+<p>计算机存储文字时，会先把文字编码成一串更小的数字单位，叫作<strong>字节（byte）</strong>。例如用 UTF-8 存储“球”，要用 3 个字节。如果分词器能把每种字节都当作词元，就可以退到字节来表示生字，避免丢掉原文。这 3 个字节还可能被合并，所以“球”最终占几格要看切分规则。</p>
+</details>
+<h3 id="part-4">[BOS] 和 [EOS] · 从哪里开始，什么时候停？</h3>
+<p>假设要让模型生成 <strong>Good night</strong>。输入程序先放入开始标记 [BOS]（beginning of sequence）。每一步，模型根据左边已有的内容预测下一个 token。</p>
+<div class="table-wrap"><table class="component-table"><caption>教学生成示例</caption><thead><tr><th scope="col">已有输入</th><th scope="col">这一步预测</th></tr></thead><tbody>
+<tr><td>[BOS]</td><td>Good</td></tr>
+<tr><td>[BOS] Good</td><td>night</td></tr>
+<tr><td>[BOS] Good night</td><td>[EOS]</td></tr>
+</tbody></table></div>
+<p>当模型选出结束标记 <strong>[EOS]（end of sequence）</strong>，本例的生成程序就停下来。训练时可以把 [EOS] 放在目标末尾，教模型何时结束。句点或感叹号仍是普通标点，一段话可以包含好几个句子。</p>
+<h3 id="part-5">[PAD] · 两句话长短不同，怎样一起算？</h3>
+<p>一次送去处理的多条样本叫一批（batch）。这里把第 29 页的感叹句和刚才的短句放在一起。先数每行有几格，再切换到补齐状态。</p>
 <input type="radio" name="pad" id="pad-off" checked>
 <input type="radio" name="pad" id="pad-on">
-<div class="controls" role="group" aria-label="是否填充"><label for="pad-off">原始长度</label><label for="pad-on">补齐到 8 个位置</label></div>
-<div class="panel panel-padoff">
-<div class="flow"><span class="chip">[BOS]</span><span class="chip">What</span><span class="chip">a</span><span class="chip">cute</span><span class="chip">teddy bear</span><span class="chip">!</span><span class="chip">[EOS]</span></div>
-<p>句子 A：7 个位置；句子 B：4 个位置。长度不同，无法直接堆成一个整齐矩阵。</p>
+<div class="controls" role="group" aria-label="查看补齐前后"><label for="pad-off">原始长度</label><label for="pad-on">补齐到 8 格</label></div>
+<div class="token-batch">
+<div><span>[BOS]</span><span>What</span><span>a</span><span>cute</span><span>teddy</span><span>bear</span><span>!</span><span>[EOS]</span></div>
+<div><span>[BOS]</span><span>Good</span><span>night</span><span>[EOS]</span><span class="pad-slot">[PAD]</span><span class="pad-slot">[PAD]</span><span class="pad-slot">[PAD]</span><span class="pad-slot">[PAD]</span></div>
 </div>
-<div class="panel panel-padon">
-<p>句子 A（7 个）：</p>
-<div class="flow"><span class="chip">[BOS]</span><span class="chip">What</span><span class="chip">a</span><span class="chip">cute</span><span class="chip">teddy bear</span><span class="chip">!</span><span class="chip">[EOS]</span><span class="chip muted-chip">[PAD]</span></div>
-<p>句子 B（4 个）：</p>
-<div class="flow"><span class="chip">[BOS]</span><span class="chip">Good</span><span class="chip">night</span><span class="chip">[EOS]</span><span class="chip muted-chip">[PAD]</span><span class="chip muted-chip">[PAD]</span><span class="chip muted-chip">[PAD]</span><span class="chip muted-chip">[PAD]</span></div>
-<p>两行现在都是 8 个位置，可以堆成一个整齐的矩阵。填充位置不是真实内容，训练时通常需要让注意力忽略它们，否则会干扰计算与损失。</p>
-</div>
-<div class="note"><strong>名字不是固定的。</strong>不同模型使用不同写法，例如 <code>&lt;s&gt;</code>、<code>&lt;|endoftext|&gt;</code>、<code>&lt;|start_header_id|&gt;</code> 等；对话模型还可能出现标记“谁在说话”的角色 token（如 user、assistant）。使用一个模型时，应当查它自己的分词器说明，而不是套用这里的名字。</div>
-<details><summary>理解检查：[BOS] 与 [EOS] 分别由谁产生？</summary><p>[BOS] 通常由使用者在构造输入时加上，作为生成起点（输入侧）；[EOS] 通常由模型在输出层预测得到，作为停止信号（输出侧）。原始 Transformer 翻译示例里，解码器输入以 [BOS] 开头，训练目标末尾则是 [EOS]。</p></details>
-<h2 id="part-6">分词器与词表规模</h2>
-<p><strong>分词器（tokenizer）</strong>是一个独立于神经网络的组件，负责“文字 ⇄ 编号”的转换：</p>
-<div class="flow"><span class="chip">训练阶段：从语料统计出词表与合并规则</span><span class="arrow">→</span><span class="chip">使用阶段：encode 文字→ID</span><span class="arrow">→</span><span class="chip">模型计算</span><span class="arrow">→</span><span class="chip">decode 生成 ID→文字</span></div>
-<p>词表大小 V 就是“总共准备多少个可用符号”。它和序列长度 n 是一对相互牵制的量：切得越细，词表越小，但同样的句子需要更多位置；切得越粗，序列变短，但词表膨胀。</p>
-<div class="table-wrap"><table><thead><tr><th>粒度</th><th>大致词表规模</th><th>同一句的序列长度</th><th>主要代价</th></tr></thead><tbody><tr><td>字符级</td><td>几十到几百</td><td>最长</td><td>位置多，计算与长距离依赖更重</td></tr><tr><td>子词级（主流）</td><td>约 3 万到 20 万</td><td>中等</td><td>依赖训练语料与语言覆盖</td></tr><tr><td>词级</td><td>可达数十万以上</td><td>最短</td><td>未登录词、形态变化导致词表膨胀</td></tr></tbody></table></div>
-<p class="small muted">区间为公开模型的常见量级，用于建立直觉；具体数值以各模型的分词器说明为准。</p>
-<h3 id="part-7">BPE 到底在做什么？</h3>
-<p>课堂以 BPE（Byte Pair Encoding，字节对编码）为例：从基础符号出发，反复把<strong>语料中最常见的相邻符号对</strong>合并成一个新符号，直到词表达到目标大小。下面用一个很小的语料走四步：</p>
+<div class="panel panel-padoff"><p>第一行有 8 个位置，第二行有 4 个位置。若要把两行编号直接排成矩形，第二行还差 8 − 4 = 4 格。</p></div>
+<div class="panel panel-padon"><p>在第二行右边补 4 个 <strong>[PAD]（padding）</strong>，编号就能排成 2 × 8 的矩阵。短句仍在第 4 格结束。填充只为对齐形状。</p>
+<div class="math">第二行的有效位置标记<br>[1, 1, 1, 1, 0, 0, 0, 0]</div>
+<p>这里 1 表示真实位置，0 表示填充。计算注意力时，模型会参考其他位置的信息，要用<strong>填充掩码</strong>让它跳过空位。训练时还要告诉程序，给预测打分时跳过填充目标，这样它们就不会影响衡量预测误差的<strong>损失</strong>。单放一个 [PAD] 编号无法自动完成这两件事。</p></div>
+<details><summary>为什么第 30 页在 [EOS] 后面还放了 3 个 [PAD]？</summary>
+<p>课件把 8 个位置补到 11 个，展示结束后也能继续补齐。本站的两句对照只补到本批最长的 8 格。<strong>[EOS] 标记内容结束，[PAD] 占用空位。</strong>后来学到的<a href="mask.html">因果掩码</a>管的又是另一个问题，预测时哪些未来位置不能读。</p>
+</details>
+<p class="small muted">第 31 页提醒我们，各模型的约定不同。某些分词器用 <code>&lt;s&gt;</code> 等写法，有的会额外标记用户和助手角色。这里的方括号是教学记号，直接输入这串字符未必会得到对应的特殊 ID。</p>
+
+<h2 id="part-6">4. 词表里的小块从哪里来？</h2>
+<p>上面直接给出了切法。训练 BPE 分词器时，先收集一批用来学习的文字，叫作<strong>语料</strong>。分词器统计哪些片段经常相邻，保存词表和合并规则。以后每遇到一段新文字，就按保存的规则编码。模型训练时再学习这些 ID 对应的向量。</p>
+<h3 id="part-7">BPE 怎样把 4 个字母合成 read？</h3>
+<p><strong>BPE（Byte Pair Encoding，字节对编码）</strong>每轮统计相邻符号对，把出现最频繁的一对合成新符号，再重新计数。课堂口头介绍了这个思路。这里从字母开始，不跨词合并。若频次相同，本例按字母顺序选一对。</p>
+<p>假设 read 出现 4 次，reader 出现 2 次，reading 出现 3 次。它们都含有 a 和 d 相邻的组合，所以这对共出现 <strong>4 + 2 + 3 = 9 次</strong>。切换步骤，看词表增加一项时，语料总共少用多少格。</p>
 <input type="radio" name="bpe" id="bpe-1" checked>
 <input type="radio" name="bpe" id="bpe-2">
 <input type="radio" name="bpe" id="bpe-3">
 <input type="radio" name="bpe" id="bpe-4">
-<div class="controls" role="group" aria-label="BPE 合并步骤"><span>合并步骤：</span><label for="bpe-1">第 0 步：只有字母</label><label for="bpe-2">第 1 步：合并 a+d</label><label for="bpe-3">第 2 步：合并 e+ad</label><label for="bpe-4">第 3 步：合并 r+ead</label></div>
+<div class="controls bpe-steps" role="group" aria-label="BPE 合并步骤"><label for="bpe-1">0 · 初始</label><label for="bpe-2">1 · ad</label><label for="bpe-3">2 · ead</label><label for="bpe-4">3 · read</label></div>
 <div class="panel panel-bpe1">
-<div class="table-wrap"><table><caption>第 0 步：只有字母</caption><thead><tr><th>语料中的词</th><th>当前切分</th><th>token 数</th></tr></thead><tbody><tr><th scope="row">read ×4</th><td><div class="flow" style="margin:6px 0"><span class="chip">r</span><span class="chip">e</span><span class="chip">a</span><span class="chip">d</span></div></td><td>4</td></tr><tr><th scope="row">reader ×2</th><td><div class="flow" style="margin:6px 0"><span class="chip">r</span><span class="chip">e</span><span class="chip">a</span><span class="chip">d</span><span class="chip">e</span><span class="chip">r</span></div></td><td>6</td></tr><tr><th scope="row">reading ×3</th><td><div class="flow" style="margin:6px 0"><span class="chip">r</span><span class="chip">e</span><span class="chip">a</span><span class="chip">d</span><span class="chip">i</span><span class="chip">n</span><span class="chip">g</span></div></td><td>7</td></tr></tbody></table></div>
-<p><strong>词表：</strong>字母表 r e a d i n g（7 个符号）</p>
-<p>初始词表只放单个字符。此时 read、reader、reading 都拆得很碎，句子会变长。</p>
+<p><strong>词表 7 项 · 语料共 49 格</strong></p>
+<div class="bpe-splits"><span>read × 4</span><code>r e a d</code><span>reader × 2</span><code>r e a d e r</code><span>reading × 3</span><code>r e a d i n g</code></div>
+<p>7 种字母可以重复使用。每个词占几格，乘以它出现的次数，再相加，得到 4 × 4 + 6 × 2 + 7 × 3 = 49。</p>
 </div>
 <div class="panel panel-bpe2">
-<div class="table-wrap"><table><caption>第 1 步：合并 a+d（a + d → ad）</caption><thead><tr><th>语料中的词</th><th>当前切分</th><th>token 数</th></tr></thead><tbody><tr><th scope="row">read ×4</th><td><div class="flow" style="margin:6px 0"><span class="chip">r</span><span class="chip">e</span><span class="chip">ad</span></div></td><td>3</td></tr><tr><th scope="row">reader ×2</th><td><div class="flow" style="margin:6px 0"><span class="chip">r</span><span class="chip">e</span><span class="chip">ad</span><span class="chip">e</span><span class="chip">r</span></div></td><td>5</td></tr><tr><th scope="row">reading ×3</th><td><div class="flow" style="margin:6px 0"><span class="chip">r</span><span class="chip">e</span><span class="chip">ad</span><span class="chip">i</span><span class="chip">n</span><span class="chip">g</span></div></td><td>6</td></tr></tbody></table></div>
-<p><strong>词表：</strong>7 + 1 = 8 个符号（新增 ad）</p>
-<p>统计全语料中相邻符号对：(r,e)、(e,a)、(a,d) 各出现 9 次，此处按字母顺序取 a+d 合并。</p>
+<p><strong>词表 8 项 · 语料共 40 格</strong></p>
+<div class="bpe-splits"><span>read × 4</span><code>r e <b>ad</b></code><span>reader × 2</span><code>r e <b>ad</b> e r</code><span>reading × 3</span><code>r e <b>ad</b> i n g</code></div>
+<p>r + e、e + a、a + d 各出现 9 次。按约定先合并 a + d，每次从两格变成一格，合计 49 − 9 = 40 格。原来的 a 和 d 仍留在词表里。</p>
 </div>
 <div class="panel panel-bpe3">
-<div class="table-wrap"><table><caption>第 2 步：合并 e+ad（e + ad → ead）</caption><thead><tr><th>语料中的词</th><th>当前切分</th><th>token 数</th></tr></thead><tbody><tr><th scope="row">read ×4</th><td><div class="flow" style="margin:6px 0"><span class="chip">r</span><span class="chip">ead</span></div></td><td>2</td></tr><tr><th scope="row">reader ×2</th><td><div class="flow" style="margin:6px 0"><span class="chip">r</span><span class="chip">ead</span><span class="chip">e</span><span class="chip">r</span></div></td><td>4</td></tr><tr><th scope="row">reading ×3</th><td><div class="flow" style="margin:6px 0"><span class="chip">r</span><span class="chip">ead</span><span class="chip">i</span><span class="chip">n</span><span class="chip">g</span></div></td><td>5</td></tr></tbody></table></div>
-<p><strong>词表：</strong>8 + 1 = 9 个符号（新增 ead）</p>
-<p>此时 (e,ad) 出现 9 次，是最频繁的相邻对之一。read 变成 r + ead。</p>
+<p><strong>词表 9 项 · 语料共 31 格</strong></p>
+<div class="bpe-splits"><span>read × 4</span><code>r <b>ead</b></code><span>reader × 2</span><code>r <b>ead</b> e r</code><span>reading × 3</span><code>r <b>ead</b> i n g</code></div>
+<p>现在 ad 已是一格。e + ad 和 r + e 各出现 9 次，先合并 e + ad，得到 40 − 9 = 31 格。</p>
 </div>
 <div class="panel panel-bpe4">
-<div class="table-wrap"><table><caption>第 3 步：合并 r+ead（r + ead → read）</caption><thead><tr><th>语料中的词</th><th>当前切分</th><th>token 数</th></tr></thead><tbody><tr><th scope="row">read ×4</th><td><div class="flow" style="margin:6px 0"><span class="chip">read</span></div></td><td>1</td></tr><tr><th scope="row">reader ×2</th><td><div class="flow" style="margin:6px 0"><span class="chip">read</span><span class="chip">e</span><span class="chip">r</span></div></td><td>3</td></tr><tr><th scope="row">reading ×3</th><td><div class="flow" style="margin:6px 0"><span class="chip">read</span><span class="chip">i</span><span class="chip">n</span><span class="chip">g</span></div></td><td>4</td></tr></tbody></table></div>
-<p><strong>词表：</strong>9 + 1 = 10 个符号（新增 read）</p>
-<p>高频词 read 合并成一个符号；reader、reading 仍然保留复用的部分，因此它们和 read 共享词根表示。</p>
+<p><strong>词表 10 项 · 语料共 22 格</strong></p>
+<div class="bpe-splits"><span>read × 4</span><code><b>read</b></code><span>reader × 2</span><code><b>read</b> e r</code><span>reading × 3</span><code><b>read</b> i n g</code></div>
+<p>最后合并 r + ead。重新数一遍，1 × 4 + 3 × 2 + 4 × 3 = 22 格。三个词现在都能复用 read。</p>
 </div>
-<div class="note">真实 BPE 往往从字节开始，并在“词边界”内统计相邻对；这里的字母级演示省略了这些细节，只展示“高频相邻对逐次合并、词表逐步变大、序列逐步变短”这个核心机制。</div>
-<h3 id="part-8">词表大小怎样影响参数量</h3>
-<p>输入嵌入表的大小是 <code>V × d_model</code>。以 d_model = 4096 为例：</p>
-<div class="table-wrap"><table><thead><tr><th>词表大小 V</th><th>嵌入表参数量 V × 4096</th><th>直观理解</th></tr></thead><tbody><tr><td>32,000</td><td>约 1.31 亿</td><td>词表较小，序列更长</td></tr><tr><td>50,257</td><td>约 2.06 亿</td><td>常见英文为主的量级</td></tr><tr><td>200,000</td><td>约 8.19 亿</td><td>词表很大，单这一层就很占参数</td></tr></tbody></table></div>
-<p>词表变大还会带来一个副作用：每个符号在训练中出现的次数变少，低频符号的向量不容易学好。所以词表规模是效率、覆盖率与学习效果的折中，并非越大越好。总计算量还与序列长度有关：注意力分数矩阵是 n × n。</p>
-<h3 id="part-9">多语言时要注意什么？</h3>
-<p>课堂问答提到：如果分词器在多语言混合语料上训练，词表会被多种语言瓜分。如果你只关心其中一种语言，序列可能变长；但跨语言共享的符号（比如通用缩写）也可能带来帮助。因此做多语言工作时，应确认分词器确实在你关心的语言上训练过。</p>
-<p class="source">课件定位：第 24、27 页提到词表与序列长度；第 28–31 页为特殊 token；BPE 步骤、参数量与规模区间为教学补充，词表量级参考课堂问答。</p>
+<details><summary>试一试 · 没见过的 reread 会切成几块？</summary>
+<p>只使用刚才学到的 3 条规则，依次得到 <code>r e r e ad</code>、<code>r e r ead</code>、<code>r e read</code>，共 3 块。词表没有收录整词，也能编码它。</p>
+</details>
+<details><summary>开头的 reading 明明只占 2 格，为什么这里占 4 格？</summary>
+<p>开头示意的是 read 和 ing 都可用的子词表。这里停在第 3 次合并，尚未学到 ing，所以是 read、i、n、g。BPE 只看统计和合并规则，不保证切出有语法意义的词根或后缀。基础符号也可以选字节。</p>
+</details>
+<h3 id="part-8">词表越大，计算就越省吗？</h3>
+<p>这次合并让词表从 7 项增至 10 项，语料从 49 格缩至 22 格。代价是模型得给更多词元准备向量。假设每项有 2 个数，输入嵌入表就从 7 × 2 = 14 个参数增至 10 × 2 = 20 个。</p>
+<details><summary>选读 · 如果每个词元用 4096 个数表示呢？</summary>
+<p>设每个向量的长度为 d，输入嵌入表形状就是 V × d。固定 d = 4096，只算这一张表。</p>
+<div class="math">32,000 × 4096 = 131,072,000<br>50,257 × 4096 = 205,852,672<br>200,000 × 4096 = 819,200,000</div>
+<p>序列长度 n 也影响计算。单个注意力头的完整分数表有 n × n 个位置对。开头三种切法对应 7² = 49、9² = 81、29² = 841 个位置对。这些数字只比较分数表的大小，不能直接当作运行时间之比。</p>
+</details>
+<h3 id="part-9">中文一个字就是一个 token 吗？</h3>
+<p>不一定。回到开头，“玩球”可以整块占 1 个位置，也可以拆成“玩”和“球”占 2 个。使用字节时，一个汉字还可能拆成多块。多种语言可以共享词表，训练语料会影响哪些组合被合并。想知道一段话实际用了多少个位置，要用目标模型配套的分词器来数。</p>
+<p><strong>还记得 [1, 2, 4] 吗？</strong>下一节会把每个编号换成一行可以学习的数字，看看<a href="embedding.html">词元表示</a>如何把查表和模型计算连起来。</p>
+<p class="source">第一讲 PDF 第 24–27 页讲分词粒度，第 28–31 页讲特殊 token，封面计为第 1 页。BPE 和多语言问题参考课堂讲解。中文词表、生成与批处理示意、BPE 数值和参数量均为教学补充。</p>
 </section>

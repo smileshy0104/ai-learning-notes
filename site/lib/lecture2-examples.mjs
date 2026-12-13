@@ -11,6 +11,15 @@ export const temperatureDistribution = t => {
   if (!(t > 0)) throw new Error('Temperature must be positive');
   return softmax(temperatureScores.map(x => x / t));
 };
+export const continuationTrials = [
+  { draw: 0.25, temperature: 1 },
+  { draw: 0.65, temperature: 1 },
+  { draw: 0.65, temperature: 0.5 },
+].map(({ draw, temperature }) => {
+  const probabilities = softmax([Math.log(3), Math.log(2)].map(score => score / temperature));
+  const token = draw < probabilities[0] ? 'reading' : 'sleeping';
+  return { draw, temperature, probabilities, token };
+});
 export const candidates = [0.40, 0.25, 0.20, 0.10, 0.05];
 export function nucleus(probabilities, threshold) {
   const selected = [];
@@ -41,6 +50,15 @@ const percent = x => (x*100).toFixed(2)+'%';
 // 实验面板文案；中文必须与既有输出逐字一致，英文为对应翻译。
 const labStrings = {
   zh: {
+    familyTitle: '实验 · 预测这一项时，能读到哪些词？',
+    familyOptions: ['BERT 填空', 'GPT 续写', '英译法'],
+    familyRows: ['双向输入', '因果输入', '编码器 · 英文原文', '解码器 · 法语开头'],
+    familyStates: { visible: '可读', current: '当前行', blocked: '遮住' },
+    familyTarget: '当前行 → 预测目标',
+    continuationTitle: '实验 · 泰迪熊会看书还是睡觉？',
+    continuationOptions: ['① 抽 0.25', '② 抽 0.65', '③ 降温再试'],
+    continuationSettings: (temperature, draw) => `温度 ${temperature}　抽到 ${draw}`,
+    continuationPrefix: '下一轮的前文',
     temperatureTitle: '实验：同样的 logits [2,1,0,−1]，只改变温度',
     candidates: ['阅读', '睡觉', '奔跑', '游泳'],
     temperatureHead: ['候选', 'logit / T', '概率'],
@@ -63,6 +81,15 @@ const labStrings = {
     scalingNote: '预算每增 10 倍，N 与 D 各约增 3.16 倍（10^0.5）。时长一列只按单卡 10¹⁵ FLOP/s 估算；真实训练要数千张卡并行，还要付出通信与低利用率的代价。另注意：每个预算都要把学习率调度走完，否则模型尚未收敛，横向比较就没有意义。', 
   },
   en: {
+    familyTitle: 'Lab · Which words can this prediction use?',
+    familyOptions: ['BERT gap', 'GPT next', 'Translate'],
+    familyRows: ['Bidirectional input', 'Causal input', 'Encoder · English source', 'Decoder · Start of French'],
+    familyStates: { visible: 'Visible', current: 'Current', blocked: 'Hidden' },
+    familyTarget: 'Current row → Target',
+    continuationTitle: 'Lab · Will the bear read or sleep?',
+    continuationOptions: ['① Draw 0.25', '② Draw 0.65', '③ Lower T'],
+    continuationSettings: (temperature, draw) => `Temperature ${temperature}　Draw ${draw}`,
+    continuationPrefix: 'Next prefix',
     temperatureTitle: 'Lab: same logits [2,1,0,−1], only the temperature changes',
     candidates: ['reading', 'sleeping', 'running', 'swimming'],
     temperatureHead: ['candidate', 'logit / T', 'probability'],
@@ -86,9 +113,42 @@ const labStrings = {
   },
 };
 
+function renderFamilyView(strings) {
+  const source = ['A', 'cute', 'teddy', 'bear', 'is', 'reading'];
+  const translation = ['[BOS]', 'Un', 'ours'];
+  const row = (label, tokens, current, causal = false) => {
+    const tiles = tokens.map((token, index) => {
+      const state = index === current ? 'current' : causal && index > current ? 'blocked' : 'visible';
+      return `<span class="l2-${state}">${token}<small>${strings.familyStates[state]}</small></span>`;
+    });
+    return `<div class="l2-family-row"><b>${label}</b><div>${tiles.join('')}</div></div>`;
+  };
+  const masked = source.map((token, index) => index === 1 ? '[MASK]' : token);
+  const views = [
+    [row(strings.familyRows[0], masked, 1), masked[1], source[1]],
+    [row(strings.familyRows[1], source, 0, true), source[0], source[1]],
+    [row(strings.familyRows[2], source, null) + row(strings.familyRows[3], translation, 1, true), translation[1], translation[2]],
+  ];
+  const choices = strings.familyOptions.map((label, index) =>
+    `<label><input type="radio" name="family-view" value="${index}"${index === 0 ? ' checked' : ''}>${label}</label>`).join('');
+  const panels = views.map(([rows, input, target], index) =>
+    `<div class="l2-panel family-panel-${index}">${rows}<div class="l2-family-result">${strings.familyTarget}<strong>${input} → ${target}</strong></div></div>`).join('');
+  return `<div class="l2-lab l2-family" role="group" aria-label="${strings.familyTitle}"><p class="l2-lab-title">${strings.familyTitle}</p><div class="l2-choices">${choices}</div>${panels}</div>`;
+}
 
 export function renderLecture2Lab(name, lang = 'zh') {
   const S = labStrings[lang] ?? labStrings.zh;
+  if (name === 'family-view') return renderFamilyView(S);
+  if (name === 'next-token') {
+    const choices = S.continuationOptions.map((label, index) =>
+      `<label><input type="radio" name="continuation" value="${index}"${index === 0 ? ' checked' : ''}>${label}</label>`).join('');
+    const panels = continuationTrials.map(({ draw, temperature, probabilities, token }, index) => {
+      const [reading, sleeping] = probabilities.map(percent);
+      const scale = `<div class="l2-scale" aria-hidden="true"><span style="width:${reading}"></span><i style="left:${percent(draw)}">${draw}</i></div>`;
+      return `<div class="l2-panel continuation-panel-${index}"><div>${S.continuationSettings(temperature, draw)}</div>${scale}<div class="l2-shares"><span>reading <b>${reading}</b></span><span>sleeping <b>${sleeping}</b></span></div><div class="l2-prefix"><small>${S.continuationPrefix}</small>A cute teddy bear is <strong>${token}</strong></div></div>`;
+    }).join('');
+    return `<div class="l2-lab l2-continuation" role="group" aria-label="${S.continuationTitle}"><p class="l2-lab-title">${S.continuationTitle}</p><div class="l2-choices">${choices}</div>${panels}</div>`;
+  }
   if (name === 'temperature') {
     return `<div class="l2-lab"><p class="l2-lab-title">${S.temperatureTitle}</p>${temperatures.map((t,i)=>`<input class="l2-radio" type="radio" name="temperature" id="temp-${i}" ${i===1?'checked':''}>`).join('')}<div class="l2-choices">${temperatures.map((t,i)=>`<label for="temp-${i}">T = ${t}</label>`).join('')}</div>${temperatures.map((t,i)=>{const p=temperatureDistribution(t);return `<div class="l2-panel temp-panel-${i}"><table><thead><tr><th>${S.temperatureHead[0]}</th><th>${S.temperatureHead[1]}</th><th>${S.temperatureHead[2]}</th></tr></thead><tbody>${p.map((v,j)=>`<tr><th>${S.candidates[j]}</th><td>${(temperatureScores[j]/t).toFixed(2)}</td><td>${percent(v)}</td></tr>`).join('')}</tbody></table><div class="l2-bars">${p.map((v,j)=>`<div class="l2-bar"><span>${S.candidates[j]}</span><div><i style="width:${100*v}%"></i></div><span>${percent(v)}</span></div>`).join('')}</div><p>${S.sumNote(t, p.reduce((a,b)=>a+b,0).toFixed(3))}${t<1?S.sharper:t===1?S.plain:S.flatter}</p></div>`;}).join('')}</div>`;
   }

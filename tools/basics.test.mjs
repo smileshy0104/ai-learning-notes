@@ -32,6 +32,41 @@ test('the worked chain in basics reproduces logits, probabilities and loss', () 
 
 const articleOf = (data, lang) => data.articles.find(a => a.collection === 'cme295' && a.slug === 'basics' && a.lang === lang);
 
+test('input IDs select embedding rows in sentence order before the hidden state is computed', async () => {
+  const data = await loadContent(fileURLToPath(new URL('../', import.meta.url)));
+  const table = [[0.2, -0.2], [0.8, 0.2], [0.8, -0.4]];
+  for (const lang of ['zh', 'en']) {
+    const html = articleOf(data, lang).html;
+    const lookup = html.split('id="initial-embedding"')[1].split('id="hidden-state"')[0]
+      .replaceAll('−', '-').replace(/\s+/g, ' ');
+    const rows = [...lookup.matchAll(/<th scope="row">(\d+)<\/th><td>([^<]+)<\/td><td>(\[[^<]+\])<\/td>/g)];
+    const tokens = lang === 'zh' ? ['很', '小猫', '泰迪熊'] : ['is', 'The kitten', 'The teddy bear'];
+    assert.deepEqual(rows.map(([, id, token, values]) => [Number(id), token, JSON.parse(values)]),
+      table.map((values, id) => [id, tokens[id], values]));
+    for (const id of [2, 0]) assert(lookup.includes(`${tokens[id]} → E[${id}] = [${table[id].join(', ')}]`));
+    assert(lookup.includes('[2, 0]') && lookup.includes('[1, 0]'));
+  }
+});
+
+test('changing the subject changes the last hidden state and ranking with fixed output weights', async () => {
+  const data = await loadContent(fileURLToPath(new URL('../', import.meta.url)));
+  const lastToken = [0.2, -0.2];
+  const vector = row => `[${row.map(x => Number(x.toFixed(1))).join(', ')}]`;
+  for (const [subject, expectedWinner] of [[[0.8, -0.4], 1], [[0.8, 0.2], 0]]) {
+    const state = subject.map((value, i) => (value + lastToken[i]) / 2);
+    const scores = W[0].map((_, j) => dot(state, W.map(row => row[j])));
+    assert.equal(scores.indexOf(Math.max(...scores)), expectedWinner);
+    for (const lang of ['zh', 'en']) {
+      const [intro, exercise] = articleOf(data, lang).html.split('id="hidden-state"')[1]
+        .split('</details>')[0].replaceAll('−', '-').split('id="hidden-state-check"');
+      const example = expectedWinner === 1 ? intro : exercise;
+      assert(example.includes(vector(subject)) && example.includes(vector(lastToken)));
+      assert(example.includes(`h = ${vector(state)}`));
+      for (const score of scores.slice(0, 2)) assert(exercise.includes(`= ${score.toFixed(3)}`));
+    }
+  }
+});
+
 test('concept 1 ships hand-computable examples, not just shape talk', async () => {
   // 逐元素：每个 z 都是 h 的两个数与 W 某一列的两个数一配一
   const elementwise = W[0].map((_, j) => h[0] * W[0][j] + h[1] * W[1][j]);
@@ -71,6 +106,13 @@ test('concept 1 ships hand-computable examples, not just shape talk', async () =
   near(outer.reduce((sum, row, i) => sum + row[i], 0), inner, 1e-12);
 
   const data = await loadContent(fileURLToPath(new URL('../', import.meta.url)));
+  const contributions = W.map((row, i) => row.map(weight => h[i] * weight));
+  const expectedCells = [...contributions, z].flat().map(value => value.toFixed(3));
+  for (const lang of ['zh', 'en']) {
+    const shape = articleOf(data, lang).html.split('id="matrix-shape"')[1].split('</table>')[0];
+    const cells = [...shape.matchAll(/<td>([−\d.]+)<\/td>/g)].map(match => match[1].replace('−', '-'));
+    assert.deepEqual(cells, expectedCells, `${lang}: two rows of products and their column sums`);
+  }
   const zh = articleOf(data, 'zh').html;
   const concept1 = zh.split('概念 1：张量、向量、矩阵与形状')[1].split('概念 2：参数与超参数')[0];
   for (const fragment of ['0.5 × 1.0', '0.500 − 0.060 = 0.440', '形状校验', '256 次', '128 次', '8 个',
@@ -294,5 +336,58 @@ test('the basics article publishes these values and stays inside the section', a
   }
   assert(!article.text.includes('**'), '存在未渲染的 Markdown 强调');
   assert(!article.text.includes(']('), '存在未渲染的 Markdown 链接');
-  assert.equal(article.headings.length, 18, '小节数量变化时请同步检查本节结构');
+});
+
+test('the four reading stages group all 14 concepts and leave hidden panel labels out of navigation', async () => {
+  const data = await loadContent(fileURLToPath(new URL('../', import.meta.url)));
+  const stages = [['inputs', 2], ['prediction', 5], ['update', 3], ['practice', 4]];
+  for (const lang of ['zh', 'en']) {
+    const { headings, html } = articleOf(data, lang);
+    const cards = html.split('class="learning-steps">')[1].split('</div>')[0];
+    assert.deepEqual([...cards.matchAll(/href="#([^"]+)"/g)].map(match => match[1]), stages.map(([id]) => id));
+    let part = 2;
+    const expected = stages.flatMap(([id, count]) => [
+      [id, 2], ...Array.from({ length: count }, () => [`part-${part++}`, 3]),
+    ]);
+    assert.deepEqual(headings.map(({ id, level }) => [id, level]), [
+      ...expected, ['part-16', 2], ['part-19', 2], ['applications', 2],
+    ]);
+  }
+});
+
+test('the bilingual exercises reproduce the competing score, batch gradient, Adam moments and rewards', async () => {
+  const data = await loadContent(fileURLToPath(new URL('../', import.meta.url)));
+  const changed = z.map((score, i) => score + Number(i === 1));
+  const total = changed.reduce((sum, score) => sum + Math.exp(score - Math.max(...z)), 0);
+  const gradients = [1, 0].map(label => (p[target] - label) * h[0]);
+  const mean = (gradients[0] + gradients[1]) / 2;
+  const weight = W[0][0] - 2 * mean;
+  assert(weight > W[0][0] && weight < W[0][0] - 2 * gradients[0]);
+  const moments = [];
+  let m = 0, v = 0;
+  for (const g of [2, -2]) {
+    m = (m + g) / 2;
+    v = (v + g ** 2) / 2;
+    moments.push([m, v]);
+  }
+  const current = [0.8, 0.2], reference = [0.5, 0.5], rewards = [1, 0];
+  const expected = dot(current, rewards);
+  const variance = dot(current, rewards.map(r => (r - expected) ** 2));
+  const kl = (a, b) => dot(a, a.map((prob, i) => Math.log(prob / b[i])));
+  for (const lang of ['zh', 'en']) {
+    const { html } = articleOf(data, lang);
+    const section = id => html.split(`id="${id}"`)[1].split('</details>')[0].replaceAll('−', '-');
+    assert(html.includes(`÷ ${total.toFixed(5)} ≈ ${(softmax(changed).p[target] * 100).toFixed(1)}%`));
+    const batch = section('batch-feedback');
+    for (const value of [...gradients.map(g => g.toFixed(4)), mean.toFixed(6), weight.toFixed(4)]) assert(batch.includes(value));
+    const adam = section('adam');
+    for (const [first, second] of moments) {
+      assert(adam.includes(`÷ 2 = ${first}`));
+      assert(adam.includes(`÷ 2 = ${second}`));
+    }
+    const reward = section('reward');
+    assert(reward.includes(`E[R] = 0.8 × 1 + 0.2 × 0 = ${expected}`));
+    assert(reward.includes(`= ${variance.toFixed(2)}`));
+    for (const value of [kl(current, reference), kl(reference, current)]) assert(reward.includes(value.toFixed(4)));
+  }
 });

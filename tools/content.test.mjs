@@ -132,14 +132,16 @@ test('an article without section headings renders no empty table of contents',()
  assert(!html.includes('本页目录'),'empty table of contents rendered');
  assert(html.includes('Only one flat paragraph.'));
 }));
-test('every lecture overview links to each chapter of its lecture',async()=>{
+test('lecture overviews link to chapters in the same language',async()=>{
  const data=await loadContent(fileURLToPath(new URL('../',import.meta.url)));
  for(const lecture of data.lectures){
-  const overview=data.articles.find(a=>a.lang==='zh'&&a.collection===lecture.collection&&a.lecture===lecture.number&&(a.slug===`l${lecture.number}-overview`||a.slug==='introduction'));
-  assert(overview,`lecture ${lecture.number} has no overview page`);
-  for(const slug of lecture.chapters){
-   if(slug===overview.slug)continue;
-   assert(overview.html.includes(`href="${slug}.html"`),`${overview.slug} does not link to ${slug}`);
+  const overviews=data.articles.filter(a=>a.collection===lecture.collection&&a.lecture===lecture.number&&(a.slug===`l${lecture.number}-overview`||a.slug==='introduction'));
+  assert(overviews.some(overview=>overview.lang==='zh'),`lecture ${lecture.number} has no overview page`);
+  for(const overview of overviews){
+   for(const slug of lecture.chapters){
+    if(slug===overview.slug)continue;
+    assert(overview.html.includes(`href="${slug}.html"`),`${overview.url} does not link to ${slug} in ${overview.lang}`);
+   }
   }
  }
 });
@@ -279,6 +281,34 @@ test('every translation mirrors the chinese structure, links and numbers', async
     assert(!en.text.includes(']('), `${en.slug}: 未渲染的 Markdown 链接`);
   }
   assert(pairs.length > 0, '没有找到任何译文对照');
+});
+
+test('token diagrams preserve the text and count repeated words in every BPE step', async () => {
+  const data = await loadContent(fileURLToPath(new URL('../', import.meta.url)));
+  for (const lang of ['zh', 'en']) {
+    const { html } = data.articles.find(item => item.collection === 'cme295' && item.slug === 'tokens' && item.lang === lang);
+    const sentence = 'A cute teddy bear is reading.';
+    const flows = [...html.matchAll(/<div class="flow">(.*?)<\/div>/g)];
+    const splits = flows.map(flow => [...flow[1].matchAll(/<span class="chip">(.*?)<\/span>/g)].map(chip => chip[1]));
+    assert.deepEqual(splits.map(tokens => tokens.length), [7, 9, 29]);
+    for (const tokens of splits.slice(0, 2)) assert.equal(tokens.join(''), sentence.replaceAll(' ', ''));
+    assert.equal(splits[2].join('').replaceAll('␠', ' '), sentence);
+
+    const panels = [...html.matchAll(/<div class="panel panel-bpe\d+">\s*<p><strong>(.*?)<\/strong><\/p>\s*<div class="bpe-splits">(.*?)<\/div>/g)];
+    assert.equal(panels.length, 4);
+    for (const [index, panel] of panels.entries()) {
+      const rows = [...panel[2].matchAll(/<span>(\w+) × (\d+)<\/span><code>(.*?)<\/code>/g)];
+      assert.deepEqual(rows.map(row => row[1]), ['read', 'reader', 'reading']);
+      let positions = 0;
+      for (const [, word, frequency, markup] of rows) {
+        const tokens = markup.replace(/<\/?b>/g, '').split(' ');
+        assert.equal(tokens.join(''), word);
+        positions += tokens.length * Number(frequency);
+      }
+      assert.equal(positions, [49, 40, 31, 22][index]);
+      assert.deepEqual(panel[1].match(/\d+/g).map(Number), [7 + index, positions]);
+    }
+  }
 });
 
 test('a blank line inside an svg block is rejected', async () => {

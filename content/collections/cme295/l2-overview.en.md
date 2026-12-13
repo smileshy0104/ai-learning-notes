@@ -4,134 +4,149 @@ title: "Lecture 2 overview: from Transformer to LLM"
 collection: cme295
 lecture: 2
 lang: en
-description: "Written for a first encounter with large language models: watch one sentence being continued, pick up the minimum background, then enter the six topics."
+description: "Follow a teddy bear through one prediction. Change the draw and temperature, distinguish scoring from decoding and training, and explore the six lecture topics."
 order: 10
 kind: lesson
 status: published
 tags: [Lecture 2, LLM, Beginner, Learning path]
 ---
 
-## Who this page is for
-
-If this is your first contact with large language models (LLMs), the usual reaction to the slides is: "I recognise every word and still cannot follow the sentence." That is not your fault. The slides assume background. Across 138 pages they use token, embedding, attention, router, cache and logits without stopping to define them.
-
-This page does three things: it walks one sentence through the whole pipeline, it supplies the four pieces of background you actually need, and it tells you what question to carry into each section and what you can skip on a first pass.
-
-You do not need calculus, linear algebra or model-training experience. Multiplying with pen and paper, and accepting "a list of numbers can be treated as one object", is enough to start.
-
-## The full journey of one sentence
-
-Imagine typing only this, then letting the model continue:
+## How does the Transformer from Lecture 1 continue a sentence?
 
 ```text
-A cute teddy bear is
+A cute teddy bear is ___
 ```
 
-The six steps below are how a large language model answers anything. Each step answers one question: <strong>what form is the data in now?</strong>
+The first time, the bear is `reading`. The second time, it is `sleeping`. **How can both happen with the same input and no further training?**
 
-1. <strong>Split</strong>: text is cut into tokens. In this teaching example assume every English word is exactly one token, so there are five. Real tokenisers produce subwords; the simplification is deliberate.
-2. <strong>Look up numbers</strong>: each token has an ID, and the model fetches a row of numbers from a large table. That row is the embedding. From here on, everything operates on numbers.
-3. <strong>Add order</strong>: numbers alone do not say who came first. A position mechanism such as rotary position embedding (RoPE) encodes "which index am I" into those numbers.
-4. <strong>Let positions look at each other</strong>: self-attention lets the last position read information from `teddy`, `bear` and the rest; a feed-forward network (FFN) then processes each position. This block repeats over many layers, so deeper representations know more context.
-5. <strong>Score</strong>: the last layer projects the result onto one score per vocabulary entry. The score is a logit, and softmax turns scores into probabilities summing to one, for example 0.6 for `reading` and 0.4 for `sleeping`.
-6. <strong>Choose and append</strong>: a decoding strategy picks one token, say `reading`. Appending it makes the next input `A cute teddy bear is reading`, and steps 1–6 repeat until an end token appears.
+Two names help us get started. A **Transformer** is a network architecture. Lecture 1 showed how it lets words exchange information. A **large language model (LLM)** is a large model trained on extensive language data. Here we connect the two by using the Transformer decoder architecture to predict the next token from the text so far.
 
-Pick one, append it, pick again: that is autoregressive generation. It is not an exotic design, just the natural consequence of step 6 — the model's input and output are the same kind of token sequence.
+In the translation example from Lecture 1, an encoder read the source and a decoder consulted it while writing the translation. Here the prompt and continuation form a single sequence. A **decoder-only** model can already draw on `teddy bear` when it reaches `is`, so it can score possible continuations directly.
 
-| Terms you will meet constantly | In plain words | Where this lecture expands it |
-| --- | --- | --- |
-| token | the smallest unit the model reads and writes | lecture 1 recap |
-| embedding | turning one token into a list of numbers | lecture 1 recap |
-| attention | letting one position fetch information from others | position and attention efficiency |
-| logit | a raw score before it becomes a probability | decoding |
-| softmax | squashing scores into probabilities | decoding |
-| parameter | the numbers adjusted during training | scaling laws |
+Pages 1–5 of the Lecture 2 PDF recap Lecture 1 and introduce six topics. The tokenisation, vectors, probabilities and draws below are teaching examples. Try the experiment first and return to the arithmetic as needed.
 
-The key split: steps 1–5 are <strong>computed by the model</strong>, step 6 is <strong>selected by a strategy</strong>. The model's 0.6/0.4 distribution does not change when you switch decoding strategy; what changes is which token you take from it. Much beginner confusion — "why does the same question give a different answer?" — lives in step 6.
+## From 5 input tokens to token 6
 
-## Four small tools you need first
+A **token** is a unit of text the model processes. Here we use one token per English word and omit special markers. A real tokeniser may split a word into several pieces.
 
-Every later section uses these. Each comes with something you can calculate by hand. Understand what it does; you do not need to memorise the formula.
+<div class="l2-journey"><div><strong>① Read the prefix</strong><span>A · cute · teddy · bear · is</span></div><div><strong>② Compute probabilities</strong><span>reading 60% · sleeping 40%</span></div><div><strong>③ Choose and append</strong><span>A cute teddy bear is <b>sleeping</b></span></div></div>
 
-### Tool 1: a vector is just a list of numbers
+**How does text turn into numbers?** The [tokeniser](tokens.html) assigns an ID to each token. The model uses each ID to look up a row of numbers called an [embedding](embedding.html). With 3 numbers per row, the 5 positions form a table with **5 rows and 3 columns**. Each row represents one position.
 
-`[0.2, -0.5, 0.9]` is a three-dimensional vector, that is, three numbers in a row. A token's embedding may have thousands of dimensions; the idea is identical, there are simply more numbers.
+**How can the last row use earlier words?** Initially, the row for `is` has only its own word embedding. [Self-attention](attention.html) lets it read itself and the 4 earlier positions. Position information helps distinguish order and distance. A feed-forward network (FFN) then processes each row separately. After several layers, the final row carries information about the prefix.
 
-Every intermediate result — each token's state at each layer — is such a vector. "Send x through a layer" means "apply a function to this list of numbers".
+The output layer uses the last row to assign a raw score, or **logit**, to each vocabulary item. **Softmax** turns the scores into probabilities that sum to 1. To make selection easy to see, suppose there are just two choices at this step, `reading` at 60% and `sleeping` at 40%.
 
-### Tool 2: the dot product measures similarity
+**Does the most likely word always appear?** Taking the highest score every time is called **greedy decoding**. It picks `reading` here. Drawing according to the probabilities is called **sampling**, which gives `sleeping` a chance too. The rule for making a choice is a **decoding strategy**.
 
-Multiply matching positions, then add, and you have the dot product:
+## Try it. How can one sentence have two continuations?
+
+Imagine a line from 0 to 1. Give the left 60% to `reading` and the right 40% to `sleeping`. Draw a point uniformly along the line and choose the word whose segment contains it. The vertical marker shows the draw. The two colours meet at the boundary.
+
+Compare the first two draws and watch the marker move. Then try the third case. The marker stays put. Which boundary moves?
+
+<!-- lab:l2-next-token -->
+
+- **First draw.** The point 0.25 falls to the left of 0.60, selecting `reading`.
+- **Second draw.** Only the point changes. At 0.65 it crosses 0.60, selecting `sleeping`. The model scores and sampling probabilities are unchanged.
+- **Third draw.** Keep 0.65 and lower the temperature from 1 to 0.5. Temperature controls how concentrated the sampling distribution is. The higher-scoring `reading` now occupies about 69.23% of the line. Its segment includes 0.65, so `reading` wins again.
+
+<details><summary>Optional · Where does 69.23% come from?</summary><p>At temperature 1 we use the original scores. At 0.5 we divide each score by 0.5, doubling it. Since exp(2x) = exp(x)², we can square each original probability and divide by the new total.</p><div class="math">reading　0.6² = 0.36<br>sleeping　0.4² = 0.16<br>Total　0.36 + 0.16 = 0.52<br>reading　0.36 ÷ 0.52 ≈ 69.23%<br>sleeping　0.16 ÷ 0.52 ≈ 30.77%</div></details>
+
+**All three trials use the same prefix and raw model scores.** A different draw can change the selected word. A different temperature can change the sampling probabilities too. Once a different word joins the prefix, the model may produce different raw scores on the next round.
+
+## Four tools to revisit as needed
+
+### 1. How do you read vectors and matrices?
+
+`[0.2, −0.5, 0.9]` is a vector, an ordered list of 3 numbers. Stack several vectors as rows to get a matrix. Here are the last two rows of our input.
 
 ```text
-[1, 2, 3] · [0, 1, 0] = 1×0 + 2×1 + 3×0 = 2
+          Entry 1   Entry 2   Entry 3
+bear        0.2      −0.5       0.9
+is          0.1       0.4      −0.2
 ```
 
-Attention's match score is a dot product. The more aligned two vectors are, the larger the product, meaning that position offers information closer to what the current position seeks. Position encodings, caches and normalisation all use it.
+Both rows come from the same embedding table. Another sentence may look up different rows. The numbers stored in that table and adjusted during training are **parameters**. Which rows a prompt uses and how many parameters the table holds are separate questions.
 
-### Tool 3: softmax turns scores into probabilities
+### 2. How does attention score positions?
 
-Given scores 2.0 and 1.0, exponentiate each, then divide by the total:
+Think of `is` as the position asking a question. The model turns its vector into a query Q describing what to look for. It turns the vector at `bear` into a key K for comparison. Here is a separate pair of vectors chosen for easy arithmetic.
 
 ```text
-exp(2.0) ≈ 7.389, exp(1.0) ≈ 2.718
-total ≈ 10.107
-probabilities ≈ [0.731, 0.269]
+Query Q      [1, 2, 3]
+Key K        [0, 1, 0]
+Dot product  1×0 + 2×1 + 3×0 = 2
+Scaled       2 ÷ √3 ≈ 1.155
 ```
 
-The higher score gets more probability, but the lower one never becomes zero. That is why a model can always "say something else", and why temperature can reshape the output.
+The **dot product** multiplies matching entries and adds the products. Each key has 3 components, so scaled dot-product attention divides by √3. Both direction and length affect the score. We need scores for all visible positions to compute each position’s share.
 
-### Tool 4: stacked layers and residuals
+### 3. Where do we use softmax?
 
-One layer hands its result to the next. To keep deep networks trainable, each layer also adds its input straight to its output; this shortcut is the residual connection. Normalisation keeps the numbers in a workable range.
+Inside **attention**, it determines how much information to read from each position. At the **output**, it assigns probabilities to candidate words. The calculation is the same, but the recipients differ.
 
-So "what layer 12 sees" differs from "what layer 1 sees". That intuition matters later for sliding windows and receptive fields.
+For the output, choose two convenient raw scores, `ln 3` and `ln 2`. The natural logarithm ln and the exponential function exp undo each other, so exponentiation gives exactly 3 and 2.
 
-## Three questions beginners always ask
+```text
+reading    exp(ln 3) = 3
+sleeping   exp(ln 2) = 2
+Total      3 + 2 = 5
+Shares     3 ÷ 5 = 60%, 2 ÷ 5 = 40%
+```
 
-Almost everyone asks these once. Reading the answers now makes the corresponding chapters easier.
+That recovers the starting probabilities in the experiment. For a refresher on why `exp(0)` equals 1, revisit [exponentiation and softmax in Lecture 1](basics.html#part-7).
 
-<details><summary>"Is the model understanding language, or just computing probabilities?"</summary><p>It performs conditional probability prediction: given the preceding tokens, assign probabilities to the next one. Why that produces what looks like understanding is still an open research question. For this lecture, take the operational definition, and do not equate "high probability" with "correct".</p></details>
+### 4. What happens to the original information across layers?
 
-<details><summary>"Who changes what among parameters, training and inference?"</summary><p>Parameters are the numbers inside the model. Training adjusts them with data; inference uses the frozen model to answer. Everyday chat use is almost always inference: a conversation does not change the parameters. This is also the basis for separating in-context learning, fine-tuning and prompting later.</p></details>
+Write the original numbers at a position as `x` and the change produced by a sublayer as `f(x)`. A **residual connection** adds them entry by entry, giving the original information a direct path forward.
 
-<details><summary>"Why do the formulas look so much harder than the explanation?"</summary><p>A formula is usually one sentence of prose compressed into symbols. The attention score, for instance, is "dot the query with the key, then scale"; every symbol maps to a clause. Each chapter here gives the sentence first and the formula second. On a first pass, read the sentence and skip the matrix.</p></details>
+```text
+Original x       [1,  3]
+Sublayer f(x)    [2, −1]
+Sum              [3,  2]
+```
 
-## Six threads and PDF pages
+The next layer receives the sum. The scale of these numbers can change as layers accumulate. The normalisation chapter explores how to adjust that scale and where to do so.
 
-Page numbers are physical PDF pages with the cover as page 1. Consecutive pages are usually one diagram unfolding, so there is no need to grind through each one.
+## What happens after we pick sleeping?
 
-| Content | PDF pages | Question it answers | Reading |
-| --- | --- | --- | --- |
-| Recap and outline | 1–5 | How does lecture 1 connect to today? | This page |
-| Model families | 6–21 | What if you keep only the encoder, or only the decoder? | [BERT and GPT](l2-model-families.html) |
-| Scaling laws | 22–34 | How should parameters, data and compute be allocated? | [Scaling laws](l2-scaling.html) |
-| Expert routing | 35–50 | Must every computation use every parameter? | [MoE](l2-moe.html) |
-| Architecture optimisations | 51–88 | What do position, attention and normalisation each change? | [Position](l2-position.html), [attention and cache](l2-attention-cache.html), [normalisation](l2-normalization.html) |
-| Decoding strategies | 89–123 | Given probabilities, how is one token chosen? | [Decoding](l2-decoding.html) |
-| Prompting and reasoning | 124–137 | How should context and examples be organised? | [Context, prompting and reasoning](l2-context-reasoning.html) |
-| Wrap-up and review | 138 | How do the parts fit together again? | [Review](l2-review.html) |
+Append `sleeping` from the second draw. Generating one new token from the current prefix and then including it in the next prefix is **autoregressive generation**. Stop at an end marker or a length limit.
 
-## How to read it the first time
+```text
+Round 1   A cute teddy bear is          → sleeping
+Round 2   A cute teddy bear is sleeping → ?
+```
 
-Follow the table's order, but <strong>the first pass is not about calculating everything — it is about knowing which problem each section solves</strong>:
+<details><summary>Do we need to recompute all 5 earlier positions?</summary><p>A KV cache stores the keys K and values V already computed for the first 5 positions at each layer. Keys are used for matching and values provide information. The causal mask keeps earlier positions from seeing later additions, so the old keys and values remain valid with the fixed model and positions in our example. The new position still uses its query to read them.</p></details>
 
-- Model families: cover the sentence ending to feel continuation, then mask a middle word to feel filling a blank. Build the "what can be seen" intuition before memorising BERT and GPT.
-- Scaling and MoE: being able to say "at fixed compute a bigger model reads fewer tokens" and "one token may pass through only some experts" is enough. Leave the arithmetic for a second pass.
-- Position and attention: look at the rotation diagram, then hold on to three actions — limiting visible positions, reusing old keys and values, sharing keys and values across query heads.
-- Normalisation: just follow `x` along the residual path; leave formulas and hand calculations for later.
-- Decoding and prompting: keep asking whether a change alters the text the model sees, or the rule for choosing among candidates.
+<details><summary>Has the model learned something new by choosing a different word?</summary><p>The context changed. During inference here, the trained model computes outputs with its parameters fixed. During training, we compute loss and gradients from data and an optimiser updates the parameters.</p></details>
 
-If a paragraph leaves you unsure what problem it solves, jump to that section's check-your-understanding question, see what it tests, then reread. That usually beats grinding through formulas.
+<details><summary>Does 60% for reading mean the bear has a 60% chance of actually reading?</summary><p>That number describes how the model allocates probability to the next word given the prefix. To establish what a real bear is doing, we would need independent observations or evidence.</p></details>
 
-## What you can do afterwards
+## Six themes and their PDF pages
 
-- Explain which step of a generation is computed by the model and which is selected by a strategy.
-- Describe how the three architecture families (encoder-only, decoder-only, encoder–decoder) differ in what they can see.
-- Separate parameter count, training tokens and compute, and explain why they trade off.
-- Explain why "total parameters" and "parameters activated per token" differ in MoE.
-- Explain why RoPE lets attention sense relative position.
-- Explain why GQA saves cache, and exactly what is saved.
-- Distinguish "syntactically valid" from "arithmetically correct" from "retrieved the right fact".
+Page numbers count the cover as page 1. Page 5 lists six themes. The site splits the fourth into three articles. Take one question into each reading.
 
-Feeling that these are still abstract is normal: they become familiar across several lectures. The goal here is to recognise them and know what each part is responsible for, not to memorise them in one sitting.
+1. **Model families · pages 6–21**　When predicting `cute`, why can BERT use the later `teddy bear` as a clue while GPT sees only the initial `A`? See [BERT, GPT and the three architectures](l2-model-families.html).
+2. **Scaling laws · pages 22–34**　If the model grows, how much training text can it still read on a fixed budget? See [parameters, data and compute](l2-scaling.html).
+3. **Expert routing · pages 35–50**　If a layer has several feed-forward networks, must each token visit all of them? See [how MoE selects experts](l2-moe.html).
+4. **Architecture optimisations · pages 51–88**　[Position](l2-position.html) explores how order influences matching (pages 51–74). [Attention and caching](l2-attention-cache.html) covers visibility and reuse (pages 75–83). [Normalisation](l2-normalization.html) covers scale across layers (pages 84–88).
+5. **Decoding strategies · pages 89–123**　Beyond temperature, how can we restrict candidates or compare multiple continuations? See [greedy decoding, beam search, sampling and constraints](l2-decoding.html).
+6. **Prompting and reasoning · pages 124–137**　How might the prediction change if the prompt mentioned an open book? See [context, examples and reasoning](l2-context-reasoning.html).
+
+Page 138 closes the slides. The site adds a [Lecture 2 review](l2-review.html) with a JSON exercise that separates finding information, calculating an answer and checking its format.
+
+## A first reading
+
+Read the opening question of each article in order. When you meet a formula, identify its input and output. Budget calculations, rotation matrices and memory estimates can wait for a second reading.
+
+Try the five experiments in the following chapters. Switch between filling a gap, continuing a sentence and translating it to see which clues are available. Then explore how to split a budget between parameters and data, change the number of active experts, add layers to see how far information can travel, and adjust temperature to watch probabilities change. Predict the outcome before switching each setting.
+
+## Close the notes and explain one continuation
+
+<details><summary>What changes first when you add “The bear holds a book” to the prompt or lower the temperature?</summary><p>Adding text changes what the model reads, so its raw scores may change. Lowering temperature alone lets you reuse the same raw scores while changing the sampling probabilities.</p></details>
+
+<details><summary>The text says reading but the draw picked sleeping. Which word supplies the probability for training loss?</summary><p>Standard next-token pretraining uses the recorded target reading. With the original distribution in our example, its loss is −ln(0.6) ≈ 0.5108. Training can look up that probability directly without sampling. Free generation continues from the sampled sleeping.</p></details>
+
+This connects Lecture 2, **how a model generates**, to [pretraining in Lecture 3](l3-pretraining.html), **how it learns those scores**. For now, start with [two prediction tasks on the same sentence](l2-model-families.html).

@@ -1,119 +1,184 @@
 ---
 slug: neural-nets
-title: "Word2Vec, RNN and LSTM"
+title: "Word2Vec, RNNs and LSTMs"
 collection: cme295
 lecture: 1
 lang: en
-description: "From shallow networks to sequence modelling, and the motivation for early attention."
+description: "Reverse a sentence, trace recurrent states, try three LSTM gate settings and watch translation attention shift between source words."
 order: 60
 kind: lesson
 status: published
 tags: ["RNN", "LSTM", "Word2Vec"]
 ---
 
-<section id="neural-nets" class="switch">
-<div class="tag">Pre-Transformer · Word2vec / RNN / LSTM / early attention（slides 34–55）</div>
+<section id="neural-nets">
+<div class="tag">Lecture 1 · Word2Vec / RNN / LSTM / Early attention · PDF pages 34–55</div>
 
-<p>So far text became tokens, then vectors, and positions turned into contextual representations — but the <strong>neural network itself</strong> has not appeared yet. The slides use three pictures to trace this history: Word2vec learns word vectors → RNN handles order → attention solves long-range dependencies.</p>
+<p><strong>我爱你 means “I love you”. 你爱我 means “You love me”. How can a model tell who loves whom?</strong> Treat each Chinese character as a token. The <a href="embedding.html#sequence">embedding lookup</a> retrieves the same three rows in a different order. Adding them together would give exactly the same result for both sentences.</p>
+<p>First we will see how Word2Vec learns each row. Then an RNN will read the rows in order. As a sequence grows longer, the model needs to decide which information to keep. An LSTM gives it control over memory, and attention lets a translation model look back at the source.</p>
 
-<h2 id="part-2">1. Word2vec: a very narrow neural network</h2>
-<p>Slide 35 shows only three layers: input size V, hidden size d, output size V. That middle layer is the word vector we want.</p>
-<svg viewBox="0 0 800 290" role="img" aria-label="Word2vec network: V-dimensional one-hot input, d-dimensional hidden layer, V-dimensional output probabilities" style="width:100%;height:auto;max-width:720px;display:block;margin:14px auto">
-<text x="150" y="14" font-size="13" text-anchor="middle" fill="#53677b">input one-hot (V=6)</text>
-<text x="390" y="14" font-size="13" text-anchor="middle" fill="#53677b">hidden (d=2)</text>
-<text x="630" y="14" font-size="13" text-anchor="middle" fill="#53677b">output softmax (V=6)</text>
-<line x1="166" y1="30" x2="374" y2="95" stroke="#c9d8ea" stroke-width="1"/><line x1="166" y1="30" x2="374" y2="165" stroke="#c9d8ea" stroke-width="1"/><line x1="166" y1="64" x2="374" y2="95" stroke="#c9d8ea" stroke-width="1"/><line x1="166" y1="64" x2="374" y2="165" stroke="#c9d8ea" stroke-width="1"/><line x1="166" y1="98" x2="374" y2="95" stroke="#c9d8ea" stroke-width="1"/><line x1="166" y1="98" x2="374" y2="165" stroke="#c9d8ea" stroke-width="1"/><line x1="166" y1="132" x2="374" y2="95" stroke="#c9d8ea" stroke-width="1"/><line x1="166" y1="132" x2="374" y2="165" stroke="#c9d8ea" stroke-width="1"/><line x1="166" y1="166" x2="374" y2="95" stroke="#c9d8ea" stroke-width="1"/><line x1="166" y1="166" x2="374" y2="165" stroke="#c9d8ea" stroke-width="1"/><line x1="166" y1="200" x2="374" y2="95" stroke="#c9d8ea" stroke-width="1"/><line x1="166" y1="200" x2="374" y2="165" stroke="#c9d8ea" stroke-width="1"/><line x1="406" y1="95" x2="614" y2="30" stroke="#c9d8ea" stroke-width="1"/><line x1="406" y1="95" x2="614" y2="64" stroke="#c9d8ea" stroke-width="1"/><line x1="406" y1="95" x2="614" y2="98" stroke="#c9d8ea" stroke-width="1"/><line x1="406" y1="95" x2="614" y2="132" stroke="#c9d8ea" stroke-width="1"/><line x1="406" y1="95" x2="614" y2="166" stroke="#c9d8ea" stroke-width="1"/><line x1="406" y1="95" x2="614" y2="200" stroke="#c9d8ea" stroke-width="1"/><line x1="406" y1="165" x2="614" y2="30" stroke="#c9d8ea" stroke-width="1"/><line x1="406" y1="165" x2="614" y2="64" stroke="#c9d8ea" stroke-width="1"/><line x1="406" y1="165" x2="614" y2="98" stroke="#c9d8ea" stroke-width="1"/><line x1="406" y1="165" x2="614" y2="132" stroke="#c9d8ea" stroke-width="1"/><line x1="406" y1="165" x2="614" y2="166" stroke="#c9d8ea" stroke-width="1"/><line x1="406" y1="165" x2="614" y2="200" stroke="#c9d8ea" stroke-width="1"/>
-<circle cx="150" cy="30" r="16" fill="#edf4ff" stroke="#2166cd" stroke-width="1.5"/><circle cx="150" cy="64" r="16" fill="#edf4ff" stroke="#2166cd" stroke-width="1.5"/><circle cx="150" cy="98" r="16" fill="#edf4ff" stroke="#2166cd" stroke-width="1.5"/><circle cx="150" cy="132" r="16" fill="#edf4ff" stroke="#2166cd" stroke-width="1.5"/><circle cx="150" cy="166" r="16" fill="#edf4ff" stroke="#2166cd" stroke-width="1.5"/><circle cx="150" cy="200" r="16" fill="#edf4ff" stroke="#2166cd" stroke-width="1.5"/>
-<circle cx="390" cy="95" r="16" fill="#fff6e6" stroke="#db8b16" stroke-width="1.5"/><circle cx="390" cy="165" r="16" fill="#fff6e6" stroke="#db8b16" stroke-width="1.5"/>
-<circle cx="630" cy="30" r="16" fill="#edf4ff" stroke="#2166cd" stroke-width="1.5"/><circle cx="630" cy="64" r="16" fill="#edf4ff" stroke="#2166cd" stroke-width="1.5"/><circle cx="630" cy="98" r="16" fill="#edf4ff" stroke="#2166cd" stroke-width="1.5"/><circle cx="630" cy="132" r="16" fill="#edf4ff" stroke="#2166cd" stroke-width="1.5"/><circle cx="630" cy="166" r="16" fill="#edf4ff" stroke="#2166cd" stroke-width="1.5"/><circle cx="630" cy="200" r="16" fill="#edf4ff" stroke="#2166cd" stroke-width="1.5"/>
-<text x="124" y="35" font-size="13" text-anchor="end" fill="#193049">A</text><text x="124" y="69" font-size="13" text-anchor="end" fill="#193049">cute</text><text x="124" y="103" font-size="13" text-anchor="end" fill="#193049">teddy bear</text><text x="124" y="137" font-size="13" text-anchor="end" fill="#193049">is</text><text x="124" y="171" font-size="13" text-anchor="end" fill="#193049">reading</text><text x="124" y="205" font-size="13" text-anchor="end" fill="#193049">.</text><text x="656" y="35" font-size="13" fill="#193049">A</text><text x="656" y="69" font-size="13" fill="#193049">cute</text><text x="656" y="103" font-size="13" fill="#193049">teddy bear</text><text x="656" y="137" font-size="13" fill="#193049">is</text><text x="656" y="171" font-size="13" fill="#193049">reading</text><text x="656" y="205" font-size="13" fill="#193049">.</text>
-<text x="270" y="258" font-size="12" text-anchor="middle" fill="#53677b">weights W₁: V×d</text>
-<text x="510" y="258" font-size="12" text-anchor="middle" fill="#53677b">weights W₂: d×V</text>
-</svg>
-<p>Training is not doing a real task such as “translation” or “classification” but a <strong>proxy task</strong>: given a word, predict its neighbours or the next word. The prediction itself does not matter; what matters is that afterwards the hidden-layer numbers become meaningful.</p>
-<p>Slides 36–41 demo one sentence: use “A” to predict “cute”. Toggle the two stages to see how the numbers change (teaching numbers, used to show the direction of change):</p>
+<h2 id="part-2">1. How does Word2Vec learn from a sentence?</h2>
+<p>Take the slide example <span lang="en">A cute teddy bear is reading</span>. Pick <strong>teddy</strong> and look one word to either side. This range is the <strong>context window</strong>. It gives us two ways to set a prediction task.</p>
+<div class="table-wrap"><table class="component-table"><caption>Two directions from page 34 · An illustrative window</caption>
+<thead><tr><th scope="col">Method</th><th scope="col">Given</th><th scope="col">Predict</th></tr></thead><tbody>
+<tr><th scope="row">CBOW<br>Continuous bag of words</th><td>cute and bear</td><td>teddy in the middle</td></tr>
+<tr><th scope="row">Skip-gram</th><td>teddy in the middle</td><td>cute and bear separately</td></tr>
+</tbody></table></div>
+<p>Imagine putting the surrounding words into a bag. Adding or averaging their vectors gives the same result if you swap the left and right words. Skip-gram can instead make two training pairs from this window, (teddy, cute) and (teddy, bear). The text itself supplies the answers.</p>
+<p>Using prediction to learn vectors makes prediction a <strong>proxy task</strong>. Words that often need to predict similar neighbours can develop similar directions under a shared scoring rule. Both synonyms and antonyms can fit similar contexts, so close directions alone cannot establish identical meanings.</p>
+
+<h3 id="part-3">How do we get from A to cute?</h3>
+<p>Pages 35–40 simplify the exercise to predicting the word after A. Keep the six entries from the previous section in order, <strong>A, cute, teddy, bear, is, reading</strong>, omitting the full stop. V = 6 gives 6 candidates and d = 2 gives each word 2 numbers.</p>
+<div class="net-flow" aria-label="Steps from input to prediction">
+<div><strong>Input · One-hot vector for A</strong><span>[1, 0, 0, 0, 0, 0]</span></div>
+<small>↓　Look up a row in W₁ (6 × 2)</small>
+<div><strong>Hidden layer · Vector for A</strong><span>[0.2, 0.9]</span></div>
+<small>↓　Multiply by W₂ (2 × 6), then apply softmax</small>
+<div><strong>Output · Probabilities for 6 words</strong><span>[0.2, <b>0.4</b>, 0.1, 0.1, 0.1, 0.1]</span></div>
+</div>
+<p>We call the middle row a <strong>hidden layer</strong> because the training example specifies the input and target but leaves those two values for the model to learn. With row vectors the shape goes from 1 × 6 to 1 × 2 and back to 1 × 6. The slides give the probabilities and omit the full W₂, so [0.2, 0.9] alone cannot determine the probabilities.</p>
+
+<h3 id="part-4">Why is there still a loss if the right word ranks first?</h3>
+<p>The correct answer, cute, occupies slot 2 in the vocabulary. Its target is [0, 1, 0, 0, 0, 0]. The slides give it the highest probability, 40%. <a href="basics.html#part-8">Cross-entropy loss</a> depends on how much probability the answer received. Switch predictions to see the loss change while the rank stays fixed.</p>
+<div class="switch net-demo">
 <input type="radio" name="w2v" id="w2v-1" checked>
 <input type="radio" name="w2v" id="w2v-2">
-<div class="controls" role="group" aria-label="Word2vec before and after training"><span>Stage:</span><label for="w2v-1">before training (initial weights)</label><label for="w2v-2">after training (several updates)</label></div>
+<div class="controls" role="group" aria-label="Compare predictions"><label for="w2v-1">Slide · 40%</label><label for="w2v-2">What if · 76%</label></div>
 <div class="panel panel-w2v1">
-<div class="grid"><div><h3 id="part-3">Output layer: probability of the next token</h3><div class="bars"><div class="barrow"><span>A</span><div class="track"><div class="fill" style="width:15%"></div></div><span>15%</span></div><div class="barrow"><span>cute</span><div class="track"><div class="fill" style="width:40%"></div></div><span>40%</span></div><div class="barrow"><span>teddy bear</span><div class="track"><div class="fill" style="width:15%"></div></div><span>15%</span></div><div class="barrow"><span>is</span><div class="track"><div class="fill" style="width:10%"></div></div><span>10%</span></div><div class="barrow"><span>reading</span><div class="track"><div class="fill" style="width:10%"></div></div><span>10%</span></div><div class="barrow"><span>.</span><div class="track"><div class="fill" style="width:10%"></div></div><span>10%</span></div></div></div>
-<div><h3 id="part-4">Compare with the target</h3>
-<div class="table-wrap"><table><thead><tr><th>Item</th><th>Value</th></tr></thead><tbody>
-<tr><th scope="row">input</th><td>“A” → [1,0,0,0,0,0]</td></tr>
-<tr><th scope="row">hidden layer d=2</th><td>a learnable vector</td></tr>
-<tr><th scope="row">target</th><td>“cute” → [0,1,0,0,0,0]</td></tr>
-<tr><th scope="row">probability of cute</th><td>40%</td></tr>
-<tr><th scope="row">cross-entropy loss</th><td>−ln(0.4) ≈ 0.916</td></tr>
-</tbody></table></div>
-<p>The model gives “cute” only 0.40, far from the target [0,1,0,0,0,0], so the cross-entropy loss is high.</p>
-</div></div>
+<div class="barrow"><span>cute</span><div class="track"><div class="fill" style="width:40%"></div></div><span>40%</span></div>
+<div class="barrow"><span>All others</span><div class="track"><div class="fill" style="width:60%"></div></div><span>60%</span></div>
+<p class="math">Loss = −ln(0.40) ≈ <strong>0.916</strong></p>
 </div>
 <div class="panel panel-w2v2">
-<div class="grid"><div><h3 id="part-5">Output layer: probability of the next token</h3><div class="bars"><div class="barrow"><span>A</span><div class="track"><div class="fill" style="width:5%"></div></div><span>5%</span></div><div class="barrow"><span>cute</span><div class="track"><div class="fill" style="width:76%"></div></div><span>76%</span></div><div class="barrow"><span>teddy bear</span><div class="track"><div class="fill" style="width:5%"></div></div><span>5%</span></div><div class="barrow"><span>is</span><div class="track"><div class="fill" style="width:6%"></div></div><span>6%</span></div><div class="barrow"><span>reading</span><div class="track"><div class="fill" style="width:4%"></div></div><span>4%</span></div><div class="barrow"><span>.</span><div class="track"><div class="fill" style="width:4%"></div></div><span>4%</span></div></div></div>
-<div><h3 id="part-6">Compare with the target</h3>
-<div class="table-wrap"><table><thead><tr><th>Item</th><th>Value</th></tr></thead><tbody>
-<tr><th scope="row">input</th><td>“A” → [1,0,0,0,0,0]</td></tr>
-<tr><th scope="row">hidden layer d=2</th><td>a learnable vector</td></tr>
-<tr><th scope="row">target</th><td>“cute” → [0,1,0,0,0,0]</td></tr>
-<tr><th scope="row">probability of cute</th><td>76%</td></tr>
-<tr><th scope="row">cross-entropy loss</th><td>−ln(0.76) ≈ 0.274</td></tr>
-</tbody></table></div>
-<p>With the same input “A”, the model now gives “cute” 0.76 and the loss falls. The hidden vector changes with it.</p>
-</div></div>
+<div class="barrow"><span>cute</span><div class="track"><div class="fill" style="width:76%"></div></div><span>76%</span></div>
+<div class="barrow"><span>All others</span><div class="track"><div class="fill" style="width:24%"></div></div><span>24%</span></div>
+<p class="math">Loss = −ln(0.76) ≈ <strong>0.274</strong></p>
 </div>
-<div class="note">Why does this learn meaning? Because words that often appear in similar contexts get pushed towards similar hidden vectors by the same weights. The lecture’s example is “teddy bear is to soft” and “Paris is to France, Berlin is to Germany” — relations that are not hand-labelled but emerge during training.</div>
-<details><summary>What is the cross-entropy loss doing here?</summary><p>The target is the one-hot vector for “cute”; the model outputs 6 probabilities. Cross-entropy only cares how much probability the target gets: closer to 1 means a smaller loss. After backpropagation both W₁ and W₂ change so that next time the same input gives “cute” a higher probability.</p><p>The slides write the hidden layer as a 2-D vector such as [0.2, 0.9]. Real models use d from several hundred to several thousand.</p></details>
-
-<h2 id="part-7">2. RNN: bringing order information in</h2>
-<p>Word vectors alone do not know word order: “the child holds the teddy bear” and “the teddy bear holds the child” produce the same set of vectors. An RNN passes along “what has been read” through a <strong>hidden state</strong>:</p>
-<div class="math">h_t = f(h_{t-1}, x_t)</div>
-<svg viewBox="0 0 800 200" role="img" aria-label="RNN unrolled over time: each step takes the current token and the previous hidden state, and outputs a new hidden state" style="width:100%;height:auto;max-width:720px;display:block;margin:14px auto">
-<defs>
-<marker id="rnn-in" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 z" fill="#53677b"/></marker>
-<marker id="rnn-h" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 z" fill="#db8b16"/></marker>
-</defs>
-<text x="400" y="18" font-size="12" text-anchor="middle" fill="#53677b">orange arrows = hidden state h; grey arrows = current input token</text>
-<rect x="36" y="80" width="88" height="52" rx="10" fill="#edf4ff" stroke="#2166cd" stroke-width="1.5"/><text x="80" y="112" font-size="15" text-anchor="middle" fill="#193049">RNN</text><line x1="80" y1="150" x2="80" y2="134" stroke="#53677b" stroke-width="1.4" marker-end="url(#rnn-in)"/><text x="80" y="170" font-size="14" text-anchor="middle" fill="#193049">A</text><text x="80" y="46" font-size="12" text-anchor="middle" fill="#db8b16">h1</text><line x1="80" y1="80" x2="80" y2="60" stroke="#db8b16" stroke-width="1.4" marker-end="url(#rnn-h)"/><line x1="124" y1="106" x2="181" y2="106" stroke="#db8b16" stroke-width="1.6" marker-end="url(#rnn-h)"/><rect x="181" y="80" width="88" height="52" rx="10" fill="#edf4ff" stroke="#2166cd" stroke-width="1.5"/><text x="225" y="112" font-size="15" text-anchor="middle" fill="#193049">RNN</text><line x1="225" y1="150" x2="225" y2="134" stroke="#53677b" stroke-width="1.4" marker-end="url(#rnn-in)"/><text x="225" y="170" font-size="14" text-anchor="middle" fill="#193049">cute</text><text x="225" y="46" font-size="12" text-anchor="middle" fill="#db8b16">h2</text><line x1="225" y1="80" x2="225" y2="60" stroke="#db8b16" stroke-width="1.4" marker-end="url(#rnn-h)"/><line x1="269" y1="106" x2="326" y2="106" stroke="#db8b16" stroke-width="1.6" marker-end="url(#rnn-h)"/><rect x="326" y="80" width="88" height="52" rx="10" fill="#edf4ff" stroke="#2166cd" stroke-width="1.5"/><text x="370" y="112" font-size="15" text-anchor="middle" fill="#193049">RNN</text><line x1="370" y1="150" x2="370" y2="134" stroke="#53677b" stroke-width="1.4" marker-end="url(#rnn-in)"/><text x="370" y="170" font-size="14" text-anchor="middle" fill="#193049">teddy bear</text><text x="370" y="46" font-size="12" text-anchor="middle" fill="#db8b16">h3</text><line x1="370" y1="80" x2="370" y2="60" stroke="#db8b16" stroke-width="1.4" marker-end="url(#rnn-h)"/><line x1="414" y1="106" x2="471" y2="106" stroke="#db8b16" stroke-width="1.6" marker-end="url(#rnn-h)"/><rect x="471" y="80" width="88" height="52" rx="10" fill="#edf4ff" stroke="#2166cd" stroke-width="1.5"/><text x="515" y="112" font-size="15" text-anchor="middle" fill="#193049">RNN</text><line x1="515" y1="150" x2="515" y2="134" stroke="#53677b" stroke-width="1.4" marker-end="url(#rnn-in)"/><text x="515" y="170" font-size="14" text-anchor="middle" fill="#193049">is</text><text x="515" y="46" font-size="12" text-anchor="middle" fill="#db8b16">h4</text><line x1="515" y1="80" x2="515" y2="60" stroke="#db8b16" stroke-width="1.4" marker-end="url(#rnn-h)"/><line x1="559" y1="106" x2="616" y2="106" stroke="#db8b16" stroke-width="1.6" marker-end="url(#rnn-h)"/><rect x="616" y="80" width="88" height="52" rx="10" fill="#edf4ff" stroke="#2166cd" stroke-width="1.5"/><text x="660" y="112" font-size="15" text-anchor="middle" fill="#193049">RNN</text><line x1="660" y1="150" x2="660" y2="134" stroke="#53677b" stroke-width="1.4" marker-end="url(#rnn-in)"/><text x="660" y="170" font-size="14" text-anchor="middle" fill="#193049">reading</text><text x="660" y="46" font-size="12" text-anchor="middle" fill="#db8b16">h5</text><line x1="660" y1="80" x2="660" y2="60" stroke="#db8b16" stroke-width="1.4" marker-end="url(#rnn-h)"/>
-<text x="400" y="194" font-size="12" text-anchor="middle" fill="#53677b">✘ must run step by step　✘ early information passes through many steps</text>
-</svg>
-<p>Slide 51 lists the tasks an RNN can handle: generation (text in → text out), classification (text in → one class), multi-class tagging (a label per position, such as part of speech), sentiment analysis, translation and named-entity recognition.</p>
-<details><summary>Two hard limitations of RNNs</summary><p><strong>Long-range dependencies:</strong> all history is compressed into one fixed-length vector, and early information is easily lost after repeated rewriting. If someone says “my teddy bear is 3 feet tall” and then, many words later, “it”, working out what “it” refers to from the current hidden state is hard.</p><p><strong>No parallelism:</strong> h_t depends on h_{t-1}, so steps run one after another and training is slow. These two points are exactly what the Transformer set out to solve.</p></details>
-
-<h2 id="part-8">3. LSTM: adding a longer “memory channel”</h2>
-<p>Slide 52 introduces LSTM (1997), which keeps the hidden state but adds a <strong>cell state</strong> and gates that control “how much to write, how much to keep, how much to output”. A simplified sketch, without the formulas:</p>
-<div class="grid">
-<div class="layer"><strong>Forget gate</strong><br>decides how much old memory survives</div>
-<div class="layer"><strong>Input gate</strong><br>decides how much new information is written</div>
-<div class="layer"><strong>Output gate</strong><br>decides how much of the state is emitted</div>
-<div class="layer"><strong>Cell state</strong><br>a channel running across time steps,<br>easier to preserve information than a hidden state</div>
 </div>
-<p>It eases long-range dependencies but is still <strong>sequential</strong>, and it does not fully solve information being diluted over long sequences. That is the direct motivation for attention.</p>
+<p>ln is the natural logarithm. As the probability of the right word approaches 1, loss approaches 0. The second prediction is hypothetical. Page 41 changes the input to cute, so it cannot show what happened to the prediction for A after training.</p>
+<h3 id="part-5">How do the two tables change?</h3>
+<p>Even a correct guess can leave room for adjustment. <a href="basics.html#part-10">Backpropagation</a> works up the diagram from the loss to calculate how sensitive it is to the scoring weights W₂ and the embeddings W₁. Here the two tables are separate and the input only looks up A. The gradient through that lookup reaches only the A row of W₁. After an update, looking up A retrieves the adjusted vector.</p>
+<h3 id="part-6">What happens when the same word appears again?</h3>
+<p>With training complete and parameters fixed, a Word2Vec lookup returns the same row for a word in any sentence. That is a <strong>static word vector</strong>. To tell whether 我 or 你 preceded 爱, we need a way to bring information forward from the previous step.</p>
 
-<h2 id="part-9">4. Early attention: “look back at the source” while translating</h2>
-<p>Slides 54–55 cover Bahdanau et al. 2014. When translating long sentences, a seq2seq model originally had only the encoder’s final hidden state to remember the whole sentence; attention lets the decoder <strong>read relevant source positions directly</strong> while generating each word:</p>
-<svg viewBox="0 0 800 215" role="img" aria-label="In sequence-to-sequence translation, generating lit reads the source word reading directly through attention" style="width:100%;height:auto;max-width:720px;display:block;margin:14px auto">
-<text x="12" y="24" font-size="12" fill="#53677b">source (encoder)</text>
-<text x="12" y="120" font-size="12" fill="#53677b">translation (decoder, step by step)</text>
-<rect x="40" y="34" width="100" height="38" rx="8" fill="#edf4ff" stroke="#2166cd" stroke-width="1.4"/><text x="90" y="59" font-size="13" text-anchor="middle" fill="#193049">A</text><rect x="185" y="34" width="100" height="38" rx="8" fill="#edf4ff" stroke="#2166cd" stroke-width="1.4"/><text x="235" y="59" font-size="13" text-anchor="middle" fill="#193049">cute</text><rect x="330" y="34" width="100" height="38" rx="8" fill="#edf4ff" stroke="#2166cd" stroke-width="1.4"/><text x="380" y="59" font-size="13" text-anchor="middle" fill="#193049">teddy bear</text><rect x="475" y="34" width="100" height="38" rx="8" fill="#edf4ff" stroke="#2166cd" stroke-width="1.4"/><text x="525" y="59" font-size="13" text-anchor="middle" fill="#193049">is</text><rect x="620" y="34" width="100" height="38" rx="8" fill="#edf4ff" stroke="#2166cd" stroke-width="1.4"/><text x="670" y="59" font-size="13" text-anchor="middle" fill="#193049">reading</text><rect x="43" y="126" width="84" height="34" rx="8" fill="#fff6e6" stroke="#db8b16" stroke-width="1.4"/><text x="85" y="149" font-size="13" text-anchor="middle" fill="#193049">Un</text><rect x="165" y="126" width="84" height="34" rx="8" fill="#fff6e6" stroke="#db8b16" stroke-width="1.4"/><text x="207" y="149" font-size="13" text-anchor="middle" fill="#193049">ours</text><rect x="287" y="126" width="84" height="34" rx="8" fill="#fff6e6" stroke="#db8b16" stroke-width="1.4"/><text x="329" y="149" font-size="13" text-anchor="middle" fill="#193049">en</text><rect x="409" y="126" width="84" height="34" rx="8" fill="#fff6e6" stroke="#db8b16" stroke-width="1.4"/><text x="451" y="149" font-size="13" text-anchor="middle" fill="#193049">peluche</text><rect x="531" y="126" width="84" height="34" rx="8" fill="#fff6e6" stroke="#db8b16" stroke-width="1.4"/><text x="573" y="149" font-size="13" text-anchor="middle" fill="#193049">mignon</text><rect x="653" y="126" width="84" height="34" rx="8" fill="#fff6e6" stroke="#db8b16" stroke-width="1.4"/><text x="695" y="149" font-size="13" text-anchor="middle" fill="#193049">lit</text>
-<line x1="695" y1="126" x2="670" y2="74" stroke="#c0392b" stroke-width="2.2" stroke-dasharray="6 4" marker-end="url(#attnarrow)"/>
-<defs><marker id="attnarrow" markerWidth="9" markerHeight="9" refX="7" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 z" fill="#c0392b"/></marker></defs>
-<text x="400" y="200" font-size="12" text-anchor="middle" fill="#c0392b">red dashed line: to generate lit, attention points straight at reading</text>
-<text x="400" y="184" font-size="12" text-anchor="middle" fill="#53677b">no need to rely on one repeatedly rewritten hidden state</text>
-</svg>
-<p>To generate the French “lit” (reads), the model can put attention directly on “reading” in the source instead of depending on one repeatedly compressed state vector. This is where the Transformer’s self-attention idea came from.</p>
-<div class="note">Note the difference: this attention connects <strong>decoder and encoder</strong> (the ancestor of cross-attention, 2014); the Transformer’s core innovation is applying attention <strong>inside one sequence</strong> (self-attention) and barely relying on recurrence at all.</div>
-<h2 id="part-10">After training, only one table survives</h2>
-<p>Word2vec’s hidden layer has no activation and is really “take one vector row by ID”. After training the embedding matrix is the product; the other weights can be thrown away. That is why it is often called a “word-vector algorithm” rather than a language model.</p>
-<h2 id="part-11">Full softmax is expensive: negative sampling</h2>
-<p>The original method applies softmax over the whole vocabulary. With a vocabulary of hundreds of thousands, predicting one word means computing hundreds of thousands of scores. Negative sampling turns it into a set of binary decisions:</p>
-<div class="flow"><span class="chip">positive sample: a real adjacent pair<br>(agent, learns) → 1</span><span class="chip">negative samples: 5–15 random unrelated words<br>(agent, apple) → 0</span><span class="arrow">→</span><span class="chip">decide “are these two words adjacent?”</span></div>
-<p>Now the whole vocabulary does not have to be traversed and training is much faster. The cost is that it optimises an approximate objective rather than full softmax probabilities.</p>
-<details><summary>Two other word-vector methods, for orientation</summary>
-<div class="table-wrap"><table><thead><tr><th>Method</th><th>Core idea</th><th>Main advantage</th><th>Main limit</th></tr></thead><tbody>
-<tr><th>Word2Vec (2013)</th><td>A shallow prediction task: CBOW predicts the centre word from context, Skip-gram predicts context from the centre word</td><td>Simple, fast to train; word vectors became a standalone product</td><td>Static; only a local window is used</td></tr>
-<tr><th>GloVe (2014)</th><td>Build the global co-occurrence matrix, then factorise it so the dot product of two vectors approaches the log co-occurrence</td><td>Uses global statistics</td><td>Static; co-occurrence must be counted first</td></tr>
-<tr><th>FastText (2016)</th><td>Split words into character n-grams; the word vector is the sum of those subword vectors</td><td>Can build unseen words and is more robust to spelling variants</td><td>Larger storage cost</td></tr>
+<h2 id="part-7">2. How does an RNN remember what it just read?</h2>
+<p>A <strong>recurrent neural network (RNN)</strong> reads one position at a time. It passes a set of numbers called the <strong>hidden state</strong> to the next step. The same calculation repeats at every position, hence the term “recurrent”.</p>
+<div class="net-chain" aria-label="Read three positions and pass the state forward"><div>我<strong>h₁</strong></div><span>→</span><div>爱<strong>h₂</strong></div><span>→</span><div>你<strong>h₃</strong></div></div>
+<p>Each arrow carries a state forward. At step t, the network takes the current input vector xₜ and the preceding state hₜ₋₁ to compute a new hₜ. Pages 46–50 unfold this loop over time. Each state can also be used to predict the next word.</p>
+<div class="math">hₜ = f(hₜ₋₁, xₜ)<br>New state = same rule applied to old state and current input</div>
+<p>Shrink each vector to a single number. Assign 我 the value 1, 爱 the value 0 and 你 the value −1. Start with h₀ = 0. Multiply the old state by 0.5, add the input and use <strong>tanh (hyperbolic tangent)</strong> to squash the result between −1 and 1. The signs are arbitrary teaching choices.</p>
+<div class="math">hₜ = tanh(0.5 × hₜ₋₁ + xₜ)</div>
+<p><strong>Swap the subject and object.</strong> Watch the middle token, 爱. Its input is 0 both times. Why does its state change?</p>
+<div class="switch net-demo">
+<input type="radio" name="rnn" id="rnn-forward" checked>
+<input type="radio" name="rnn" id="rnn-reverse">
+<div class="controls" role="group" aria-label="Choose word order"><label for="rnn-forward">我爱你 · I love you</label><label for="rnn-reverse">你爱我 · You love me</label></div>
+<div class="panel">
+<div class="net-chain"><div>我 · 1<strong>0.762</strong></div><span>→</span><div>爱 · 0<strong>0.363</strong></div><span>→</span><div>你 · −1<strong>−0.674</strong></div></div>
+<div class="math">h₁ = tanh(0.5 × 0 + 1) ≈ 0.762<br>h₂ = tanh(0.5 × h₁ + 0) ≈ 0.363<br>h₃ = tanh(0.5 × h₂ − 1) ≈ −0.674</div>
+</div>
+<div class="panel">
+<div class="net-chain"><div>你 · −1<strong>−0.762</strong></div><span>→</span><div>爱 · 0<strong>−0.363</strong></div><span>→</span><div>我 · 1<strong>0.674</strong></div></div>
+<div class="math">h₁ = tanh(0.5 × 0 − 1) ≈ −0.762<br>h₂ = tanh(0.5 × h₁ + 0) ≈ −0.363<br>h₃ = tanh(0.5 × h₂ + 1) ≈ 0.674</div>
+</div>
+</div>
+<p>爱 retrieves the same vector but receives a different h₁, so h₂ changes. This shows sensitivity to order. It does not establish that the model understands who loves whom. Keep full precision between steps and round only the displayed results.</p>
+<details><summary>Optional · How do we align shapes with more components?</summary>
+<p>Use a 1 × 2 input row and a 1 × 3 hidden state. To align them, multiply the input by a 2 × 3 matrix and the previous state by a 3 × 3 matrix. Both results are 1 × 3. Add them and a 1 × 3 bias row, then apply tanh to each component.</p>
+<div class="math">hₜ = tanh(xₜ Wₓ + hₜ₋₁ Wₕ + b)</div>
+<p>Every step shares Wₓ, Wₕ and the bias b. Longer sentences take more steps with the same weights.</p>
+</details>
+<details><summary>Where do the tasks on page 51 read out the result?</summary>
+<ul><li><strong>Sentence classification</strong> can use the final state to decide the sentiment of a review.</li><li><strong>Sequence labelling</strong> assigns a label at each step, for instance to identify names of people or places.</li><li><strong>Generation</strong> can predict a new word at each step. Translation reads the source and then produces a target sentence that may differ in length.</li></ul>
+</details>
+<h3 id="distance">Can an early clue survive many steps?</h3>
+<p>Imagine reading “I put the key in the blue box” and being asked several paragraphs later which box contains the key. The clue “blue” has to survive many updates. The current state may lose it. During training the signal travelling back from the final question to early positions can also shrink. This is the <a href="basics.html#part-14">vanishing gradient</a> problem.</p>
+<p>In our scalar example each step multiplies the previous state by 0.5, and the slope of tanh is at most 1. After 10 steps backwards, at most 0.5¹⁰ ≈ 0.00098 of the gradient magnitude remains along this path. This bound applies to this example. Other weights can also make gradients grow.</p>
+
+<h2 id="part-8">3. How does an LSTM decide what to keep, write and read?</h2>
+<p>The <strong>long short-term memory (LSTM)</strong> network on page 52 is a type of RNN first proposed in 1997. It passes two sets of numbers forward. The <strong>cell state c</strong> carries content that can persist, and the <strong>hidden state h</strong> is the representation exposed for use at this step. Both go to the next step.</p>
+<p>Think of a gate as an adjustable valve. A common LSTM uses the current input and previous hidden state to compute gate values between 0 and 1 for each component. A value closer to 1 lets more through.</p>
+<div class="table-wrap"><table class="component-table"><thead><tr><th scope="col">Gate</th><th scope="col">Controls</th><th scope="col">Near 1</th></tr></thead><tbody>
+<tr><th scope="row">Forget f</th><td>How much old content to keep</td><td>Keep most</td></tr>
+<tr><th scope="row">Input i</th><td>How much of the candidate to write</td><td>Write most</td></tr>
+<tr><th scope="row">Output o</th><td>How much to expose now</td><td>Expose most</td></tr>
 </tbody></table></div>
-<p>All three share the same boundary: one word has one vector, regardless of the sentence it appears in. That is exactly what ELMo, BERT and GPT set out to fix — turning vectors from “looked up” into “computed”.</p></details>
-<p class="source">Slide map: pages 34–44 (Word2vec), 45–52 (RNN, LSTM), 53 (method comparison), 54–55 (early attention). The network diagrams are simplified redrawings of the slides; the probabilities and loss values are teaching examples.</p>
+<p>The candidate g is the new content proposed by the network. Follow one component. First add the old content retained and the new content written. Then decide how much to expose.</p>
+<div class="net-flow">
+<div><strong>Update the cell state</strong><span>cₜ = f × cₜ₋₁ + i × g</span></div>
+<small>↓　Apply tanh, then the output gate</small>
+<div><strong>Compute the hidden state</strong><span>hₜ = o × tanh(cₜ)</span></div>
+</div>
+<p>Start with old content 0.8, candidate 0.4 and a fixed input gate of 0.25. Each case writes 0.25 × 0.4 = 0.1. Compare each change with the baseline. <strong>Which change shrinks h while preserving c?</strong></p>
+<div class="switch net-demo">
+<input type="radio" name="lstm" id="lstm-base" checked>
+<input type="radio" name="lstm" id="lstm-forget">
+<input type="radio" name="lstm" id="lstm-output">
+<div class="controls" role="group" aria-label="Compare gate settings"><label for="lstm-base">Baseline</label><label for="lstm-forget">Keep less</label><label for="lstm-output">Expose less</label></div>
+<div class="panel">
+<div class="math">f = 0.9　i = 0.25　o = 0.8<br>cₜ = 0.9 × 0.8 + 0.1 = <strong>0.82</strong><br>hₜ = 0.8 × tanh(0.82) ≈ <strong>0.540</strong></div>
+<p>We keep 0.72 from the old content and add 0.1. The gates control separate operations, so their values need not sum to 1.</p>
+</div>
+<div class="panel">
+<div class="math">f = 0.1　i = 0.25　o = 0.8<br>cₜ = 0.1 × 0.8 + 0.1 = <strong>0.18</strong><br>hₜ = 0.8 × tanh(0.18) ≈ <strong>0.142</strong></div>
+<p>Reducing only the forget gate leaves 0.08 of the old content. Both states change. The forget gate value measures the fraction kept.</p>
+</div>
+<div class="panel">
+<div class="math">f = 0.9　i = 0.25　o = 0.1<br>cₜ = 0.9 × 0.8 + 0.1 = <strong>0.82</strong><br>hₜ = 0.1 × tanh(0.82) ≈ <strong>0.068</strong></div>
+<p>Reducing only the output gate leaves c at 0.82 in this step while h shrinks. A clue can remain in the cell even if the current output uses little of it.</p>
+</div>
+</div>
+<details><summary>Who adjusts the gates in practice?</summary>
+<p>We set the values by hand to see their effects. A common LSTM combines the current input and previous h. Each gate uses its own learned weights to score that combination and applies the sigmoid function to the scores. A score of 0 gives a gate value of 0.5. Higher scores open the gate further. Training learns the weights, and the gate values vary with the input at each step.</p>
+</details>
+<p>With a forget gate near 1 and little new content written, old content can travel many steps along c. This also provides a path for gradients to pass more easily. An LSTM can still forget. Like a basic RNN it needs the preceding state to complete each step, although separate samples and matrix operations within a step can run in parallel.</p>
+
+<h2 id="part-9">4. Can a translator look back at the source?</h2>
+<p>Pages 54–55 introduce translation attention proposed by Bahdanau and colleagues in 2014. An <strong>encoder</strong> reads the source and a <strong>decoder</strong> writes the translation. Some early models passed only one fixed-length representation of the whole sentence to the decoder. Long sentences made details harder to retain.</p>
+<p>Keep the encoder states from all positions. For each new target word, the decoder scores the source positions according to its current needs, applies softmax to get weights and sums the weighted states. The result is a <strong>context vector</strong>.</p>
+<p>The slides show 5 source positions, grouping teddy bear in one box. The translation is <span lang="fr">Un ours en peluche mignon lit</span>. Switch the target word to see which row gets the largest weight. These weights are illustrative.</p>
+<div class="switch net-demo">
+<input type="radio" name="align" id="align-cute" checked>
+<input type="radio" name="align" id="align-read">
+<div class="controls" role="group" aria-label="Choose the French target word"><label for="align-cute">mignon · cute</label><label for="align-read">lit · reads</label></div>
+<div class="panel">
+<div class="barrow"><span>A</span><div class="track"><div class="fill" style="width:5%"></div></div><span>5%</span></div>
+<div class="barrow"><span>cute</span><div class="track"><div class="fill" style="width:70%"></div></div><span>70%</span></div>
+<div class="barrow"><span>teddy bear</span><div class="track"><div class="fill" style="width:10%"></div></div><span>10%</span></div>
+<div class="barrow"><span>is</span><div class="track"><div class="fill" style="width:5%"></div></div><span>5%</span></div>
+<div class="barrow"><span>reading</span><div class="track"><div class="fill" style="width:10%"></div></div><span>10%</span></div>
+<p>For mignon, cute receives the largest weight. The English adjective comes before the bear, while the French adjective can follow it.</p>
+</div>
+<div class="panel">
+<div class="barrow"><span>A</span><div class="track"><div class="fill" style="width:5%"></div></div><span>5%</span></div>
+<div class="barrow"><span>cute</span><div class="track"><div class="fill" style="width:5%"></div></div><span>5%</span></div>
+<div class="barrow"><span>teddy bear</span><div class="track"><div class="fill" style="width:10%"></div></div><span>10%</span></div>
+<div class="barrow"><span>is</span><div class="track"><div class="fill" style="width:10%"></div></div><span>10%</span></div>
+<div class="barrow"><span>reading</span><div class="track"><div class="fill" style="width:70%"></div></div><span>70%</span></div>
+<p>For lit, reading receives the largest weight. The 70% tells us how heavily the model reads this source position. It cannot tell us the probability of generating lit.</p>
+</div>
+</div>
+<details><summary>Work it out · How do weights become a context vector?</summary>
+<p>Take the same component from each source state and assign [0.2, 0.8, 0.4, 0.2, −0.6] in source order. Keep these numbers fixed and change only the weights.</p>
+<div class="math">mignon<br>0.05 × 0.2 + 0.70 × 0.8 + 0.10 × 0.4 + 0.05 × 0.2 + 0.10 × (−0.6) = 0.56<br>lit<br>0.05 × 0.2 + 0.05 × 0.8 + 0.10 × 0.4 + 0.10 × 0.2 + 0.70 × (−0.6) = −0.31</div>
+<p>Repeat for each component. With d numbers per source state, a 1 × 5 weight row times a 5 × d matrix gives a 1 × d context vector.</p>
+</details>
+<p>The target side reads the source side here, an example of <strong>cross-attention</strong>. When positions read other positions in the same sequence, we arrive at the next topic, <a href="attention.html#part-2">self-attention</a>.</p>
+
+<h2 id="recap">Recap · What information is available at 爱?</h2>
+<div class="table-wrap"><table class="component-table"><caption>Extending the comparison on page 53</caption><thead><tr><th scope="col">Method</th><th scope="col">Available information</th></tr></thead><tbody>
+<tr><th scope="row">Static lookup</th><td>Both occurrences of 爱 retrieve the same row</td></tr>
+<tr><th scope="row">Basic RNN</th><td>Current vector and previous h</td></tr>
+<tr><th scope="row">LSTM</th><td>Current vector and previous h and c</td></tr>
+<tr><th scope="row">Translation attention</th><td>The decoder can also read source positions as needed</td></tr>
+</tbody></table></div>
+<h3 id="part-10">Optional · What do we keep after training Word2Vec?</h3>
+<p>For tasks that only need static word vectors, a common choice is to save the input embedding table W₁. In the single-word example the selected row gives the hidden vector. Continuing the original prediction task also requires the corresponding output weights.</p>
+<h3 id="part-11">Optional · How does negative sampling save work?</h3>
+<p>A full softmax scores every vocabulary entry. Skip-gram with <strong>negative sampling</strong> changes the training question. Take (teddy, bear) from a real window as a positive pair. Sample words from a noise distribution to form negatives, say (teddy, apple) and (teddy, train). Score the 3 pairs separately to learn to distinguish observed pairs from sampled ones.</p>
+<p>A sampled word can happen to be related to teddy. Its label comes from the sampling process. The separate binary scores are unnormalised across the vocabulary, so we cannot read them directly as next-word probabilities.</p>
+<details><summary>How else can we learn static word vectors?</summary>
+<p><strong>GloVe</strong> aggregates word co-occurrences across a corpus and fits their log counts with vector dot products and biases. <strong>fastText</strong> also uses contiguous character fragments, allowing similar spellings to share information and helping represent unseen words. The usual static vectors from both methods stay fixed across sentences.</p>
+</details>
+<p class="source">Lecture 1 PDF pages 34–44 cover Word2Vec, 45–51 RNNs, 52 LSTMs, 53 a comparison and 54–55 translation attention, counting the cover as page 1. The 76% comparison, Chinese recurrence, gate settings and translation weights are teaching examples. Negative sampling, GloVe and fastText are supplementary.</p>
 </section>

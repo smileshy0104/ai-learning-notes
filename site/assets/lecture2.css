@@ -1,3 +1,41 @@
 .lecture-group{margin:36px 0 48px}.sidebar .lecture-label{font-size:10px;color:var(--accent);padding:14px 10px 5px}.l2-lab{border:1px solid var(--line);border-radius:10px;padding:20px;margin:24px 0;background:#fbfcf9;background:light-dark(#fbfcf9,#151b16);min-width:0}.lesson-content .l2-lab-title{font-size:14px;font-weight:650;margin:0 0 16px}.l2-radio{position:absolute;width:1px;height:1px;opacity:0}.l2-choices{display:flex;flex-wrap:wrap;gap:9px;margin-bottom:18px}.l2-choices label{padding:8px 12px;border:1px solid var(--line);border-radius:6px;font-size:12px;cursor:pointer}.l2-panel{display:none}#temp-0:checked~.temp-panel-0,#temp-1:checked~.temp-panel-1,#temp-2:checked~.temp-panel-2,#route-0:checked~.route-panel-0,#route-1:checked~.route-panel-1,#route-2:checked~.route-panel-2,#window-1:checked~.window-panel-1,#window-2:checked~.window-panel-2,#window-3:checked~.window-panel-3{display:block}#scale-0:checked~.scale-panel-0,#scale-1:checked~.scale-panel-1,#scale-2:checked~.scale-panel-2{display:block}#temp-0:checked~.l2-choices label[for=temp-0],#temp-1:checked~.l2-choices label[for=temp-1],#temp-2:checked~.l2-choices label[for=temp-2],#route-0:checked~.l2-choices label[for=route-0],#route-1:checked~.l2-choices label[for=route-1],#route-2:checked~.l2-choices label[for=route-2],#window-1:checked~.l2-choices label[for=window-1],#window-2:checked~.l2-choices label[for=window-2],#window-3:checked~.l2-choices label[for=window-3],#scale-0:checked~.l2-choices label[for=scale-0],#scale-1:checked~.l2-choices label[for=scale-1],#scale-2:checked~.l2-choices label[for=scale-2]{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}.l2-radio:focus-visible~.l2-choices{outline:2px solid var(--accent);outline-offset:3px}.l2-bars{display:grid;gap:12px;margin-top:20px}.l2-bar{display:grid;grid-template-columns:45px minmax(0,1fr) 70px;gap:10px;font-size:11px;align-items:center}.l2-bar>div{height:17px;background:#e8efdf;background:light-dark(#e8efdf,#1e2a20);border-radius:4px;overflow:hidden}.l2-bar i{display:block;height:100%;background:var(--accent)}.l2-tokens{display:flex;gap:8px;flex-wrap:wrap}.l2-tokens>span{padding:10px;border:1px solid var(--line);border-radius:6px;font-size:12px}.l2-tokens .reachable{background:#e5f1df;background:light-dark(#e5f1df,#1d3122);border-color:#9fbc93;border-color:light-dark(#9fbc93,#3d5c45)}.l2-tokens .outside{background:#eceee9;background:light-dark(#eceee9,#1c211d);color:#7b867a;color:light-dark(#7b867a,#8e9a8c)}.l2-tokens small{display:block;font-size:10px}.lesson-content .l2-panel table{display:table;table-layout:auto}.lesson-content .l2-lab{overflow-x:auto}.lesson-content .l2-panel p{font-size:12px}.lesson-content p:has(+.l2-lab){margin-bottom:16px}@media(max-width:650px){.l2-lab{padding:14px}.l2-choices label{font-size:11px;padding:7px 10px}.l2-bar{grid-template-columns:40px 1fr 60px;gap:7px}}
 .l2-figure-scroll{overflow-x:auto;margin:18px 0}.l2-figure-scroll svg{min-width:560px;display:block}
 .l2-figure-caption{font-size:11px;color:var(--muted);margin:-10px 0 18px}
+.l2-journey{display:grid;gap:18px;margin:22px 0}
+.l2-journey>div{display:flex;align-items:center;justify-content:space-between;gap:4px 16px;flex-wrap:wrap;position:relative;padding:10px 16px;border:1px solid var(--line);border-radius:8px;background:var(--soft);font-size:14px}
+.l2-journey>div+div::before{content:"↓";position:absolute;top:-20px;left:22px;line-height:18px;color:var(--muted)}
+.l2-journey b,.l2-prefix strong{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+:is(.l2-continuation,.l2-family) .l2-choices{gap:6px}
+:is(.l2-continuation,.l2-family) label{display:flex;align-items:center;gap:5px;padding:7px 9px}
+:is(.l2-continuation,.l2-family) input{margin:0;accent-color:var(--accent)}
+:is(.l2-continuation,.l2-family) label:has(:checked){background:var(--soft);border-color:var(--accent);font-weight:650}
+.l2-continuation:has([value="0"]:checked) .continuation-panel-0,
+.l2-continuation:has([value="1"]:checked) .continuation-panel-1,
+.l2-continuation:has([value="2"]:checked) .continuation-panel-2{display:block}
+.l2-continuation .l2-panel{font-size:14px;font-variant-numeric:tabular-nums}
+.l2-scale{position:relative;margin:34px 0 10px;height:22px;background:var(--line);border-radius:5px}
+.l2-scale span{display:block;height:100%;background:var(--accent);border-radius:5px 0 0 5px}
+.l2-scale i{position:absolute;top:-31px;transform:translateX(-50%);font-size:13px;font-style:normal;font-weight:650}
+.l2-scale i::after{content:"";display:block;margin:2px auto;width:3px;height:32px;background:var(--ink);outline:1px solid var(--card)}
+.l2-shares{display:flex;justify-content:space-between;gap:6px;font-size:13px}
+.l2-prefix{margin-top:15px;padding-top:12px;border-top:1px solid var(--line);font-size:16px}
+.l2-prefix small{display:block;color:var(--muted);font-size:12px}
+.l2-family:has([value="0"]:checked) .family-panel-0,
+.l2-family:has([value="1"]:checked) .family-panel-1,
+.l2-family:has([value="2"]:checked) .family-panel-2{display:block}
+.l2-family-row{font-size:13px;margin-bottom:14px}
+.l2-family-row>div{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px;margin-top:6px}
+.l2-family-row span{padding:9px 0;text-align:center;background:var(--soft);border:1px solid var(--line);border-radius:6px}
+.l2-family-row small{display:block;font-size:11px;margin-top:3px}
+.l2-family-row .l2-current{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:650}
+.l2-family-row .l2-blocked{background:var(--card);color:var(--muted);border:1px dashed var(--muted)}
+.l2-family-result{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px;border-top:1px solid var(--line);padding-top:12px;font-size:13px}
+.l2-family-result strong{color:var(--accent);font-size:16px}
+.lesson-content:has(.l2-family) table{display:table}
+.lesson-content:has(.l2-family) :is(th,td){white-space:normal}
+@media(max-width:650px){
+.lesson-content:has(.l2-family) :is(th,td){padding:7px 4px}
+.lesson-content:has(.l2-family) pre{padding:12px 8px}
+.lesson-content:has(.l2-family) pre code{font-size:12px}
+}
+@media(max-width:650px){:is(.l2-continuation,.l2-family) label{padding:7px 5px}.l2-journey>div{flex-direction:column;align-items:flex-start}.l2-family-row>div{grid-template-columns:repeat(3,minmax(0,1fr))}}
