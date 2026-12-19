@@ -17,17 +17,47 @@ tags: ["RNN","LSTM","Word2Vec"]
 <p>这一节先看 Word2Vec 怎样学到每一行，再让 RNN 按顺序读这些行。读得越长，越需要决定哪些信息值得留下。LSTM 给了模型控制记忆的办法，翻译中的注意力又让模型能回头查阅原文。</p>
 
 <h2 id="part-2">1. Word2Vec 怎样从一句话里学到词向量？</h2>
-<p>拿课件里的 <span lang="en">A cute teddy bear is reading</span> 做练习。先选中 <strong>teddy</strong>，只看它左右各一个词。这个范围叫<strong>上下文窗口</strong>。同一句话可以出两种题。</p>
+<p><strong>上一节我们按编号查表。现在倒过来问，表里那一行数是谁填的？</strong>Word2Vec 先给每个词一行起始值，通常是小的随机数。然后让模型用这些数猜词，根据猜得怎么样来调整表里的数。原文提供了猜词的答案，所以我们只需要给它句子，不用先替每个词写好向量。</p>
+<p>先只看一种练习，叫 <strong>Skip-gram</strong>。用课件第 34 页的句子，选中 <strong>teddy</strong>，左右各看一个词。这个范围叫<strong>上下文窗口</strong>。</p>
+<div class="math" lang="en">A　cute　<strong>[teddy]</strong>　bear　is　reading</div>
+<p><strong>第一步，从原文出两道题。</strong>我们能看到整句，出题时只给模型看中心词。左右两个邻居各当一次答案。</p>
+<div class="table-wrap"><table class="component-table"><thead><tr><th scope="col">训练样本</th><th scope="col">模型看到</th><th scope="col">用来评分的答案</th></tr></thead><tbody>
+<tr><th scope="row">第 1 题</th><td>teddy</td><td>cute</td></tr>
+<tr><th scope="row">第 2 题</th><td>teddy</td><td>bear</td></tr>
+</tbody></table></div>
+<p>两题给模型的输入完全一样，它也会给出同一组概率。第一题看它给 cute 分了多少，第二题看它给 bear 分了多少。<strong>给这两个邻居都多分一点概率，两题的表现就能一起改善。</strong></p>
+<p><strong>第二步，让词向量参与猜词。</strong>还记得<a href="embedding.html#part-3">嵌入表 E</a> 吗？这里把它记作 W₁。先从 W₁ 取出 teddy 那一行，再用另一张表 W₂ 给所有候选词打分。<a href="basics.html#part-7">softmax</a> 把分数换成概率。</p>
+<p><strong>第三步，改完这一行，再猜一次。</strong>下面是补充手算，词表只用句中的 6 个词。为了单独看到词向量的作用，先固定打分表，只调整 teddy 的两个数。把这两题放在同一批里，按平均损失更新一次。</p>
+<div class="table-wrap"><table class="component-table"><caption>教学示例 · 更新前后共用打分表 W₂</caption><thead><tr><th scope="col">观察什么</th><th scope="col">更新前</th><th scope="col">更新后</th></tr></thead><tbody>
+<tr class="selected"><th scope="row">W₁ 里 teddy 那一行</th><td>[0, 0]</td><td>[0.2, 0.2]</td></tr>
+<tr><th scope="row">猜 cute 的概率</th><td>16.7%</td><td>19.0%</td></tr>
+<tr><th scope="row">猜 bear 的概率</th><td>16.7%</td><td>19.0%</td></tr>
+<tr><th scope="row">平均损失</th><td>1.792</td><td>1.663</td></tr>
+</tbody></table></div>
+<p><strong>这次学到的东西存在哪里？</strong>下次再查 teddy，取到的就是 [0.2, 0.2]。训练时这两个数还会继续变。两道题只给了一次调整的机会，要学到一个词在不同场合的用法，还得在大量句子里反复练习。</p>
+<details id="word2vec-update"><summary>手算 · 原文没写 0.2，模型怎么把两个 0 都调成了 0.2？</summary>
+<p>把 teddy 的两个数记作 [x, y]。这里特意让 x 给 cute 打分，y 给 bear 打分，其他四个词都得 0 分。真实训练中通常也会学习 W₂，多个分量一起影响一个分数。</p>
+<div class="math">词表顺序　A、cute、teddy、bear、is、reading<br>打分结果　[0, x, 0, y, 0, 0]<br>形状　(1, 2) × (2, 6) → (1, 6)</div>
+<p>起点取 [0, 0]，六个分数都为 0，概率就各占 1/6。两题里，cute 当了一次答案，占 1/2，bear 也占 1/2。对照<a href="basics.html#batch-feedback">两条样本的平均梯度</a>，这里每个分数的梯度等于预测概率减去它当答案的比例。</p>
+<div class="math">x 的梯度 = 1/6 − 1/2 = −1/3<br>y 的梯度 = 1/6 − 1/2 = −1/3<br>选学习率 0.6，两项都这样更新<br>新值 = 0 − 0.6 × (−1/3) = 0.2</div>
+<p>再做一次 softmax。现在有两个分数是 0.2，另外四个仍为 0。两个邻居各自的概率相同，所以两道题的损失也相同。</p>
+<div class="math">更新前　1/6 ≈ 16.7%<br>更新后　exp(0.2) ÷ (2 × exp(0.2) + 4 × exp(0)) ≈ 19.0%<br>平均损失　−ln(1/6) ≈ 1.792 → −ln(0.189576…) ≈ 1.663</div>
+<p>0.2 取决于这次的起点、打分规则和学习率。换一套设置，学到的数也会不同。</p>
+</details>
+<details><summary>试一试 · 把中心词移到 bear，可以出哪两道题？</summary>
+<p>看 <strong>teddy [bear] is</strong>。两道题分别是 bear → teddy 和 bear → is。这次从 W₁ 取出并调整的是 bear 那一行。刚才 bear 当答案，现在它当输入。</p>
+</details>
+<p><strong>为什么用法相似的词，向量也可能接近？</strong>例如“我 喜欢 苹果”和“我 喜欢 梨”里，苹果和梨都要预测邻居“喜欢”。它们共用同一张打分表。如果在许多句子里还遇到相似的邻居，就会反复收到相似的调整信号。反义词也可能有相似的邻居，所以向量接近不能证明词义相同。</p>
+<p>这样借猜词练习来学向量，叫作<strong>代理任务</strong>。第 34 页还介绍了另一种出题方式 CBOW。对照同一段原文，看看已知和待猜的词怎样交换位置。</p>
 <div class="table-wrap"><table class="component-table"><caption>第 34 页的两种预测方向 · 窗口为教学设定</caption>
 <thead><tr><th scope="col">方法</th><th scope="col">给模型看</th><th scope="col">让模型猜</th></tr></thead><tbody>
 <tr><th scope="row">CBOW<br>连续词袋</th><td>cute 和 bear</td><td>中间的 teddy</td></tr>
 <tr><th scope="row">Skip-gram</th><td>中间的 teddy</td><td>分别猜 cute、bear</td></tr>
 </tbody></table></div>
-<p>“词袋”可以想成把周围的词放进同一个袋子。把向量相加或取平均时，交换左右位置不会改变结果。Skip-gram 则可以从这个窗口得到两对训练样本，分别是 (teddy, cute) 和 (teddy, bear)。答案就来自原文。</p>
-<p>借预测练习来学词向量，叫作<strong>代理任务</strong>。如果不同词经常要预测相似的上下文，共用的打分规则就可能让它们学到方向相近的向量。近义词和反义词都可能出现在相似的位置，方向接近还不足以判定词义相同。</p>
+<p>CBOW 把周围词的向量相加或取平均，交换左右位置不会改变结果，这就是“词袋”的含义。</p>
 
 <h3 id="part-3">从 A 到 cute，中间经过哪几步？</h3>
-<p>第 35–40 页把练习简化成“读 A，猜下一个词”。沿用上一节的六词顺序 <strong>A、cute、teddy、bear、is、reading</strong>，暂不计句点。V = 6 表示有 6 个候选词，d = 2 表示每个词用 2 个数表示。</p>
+<p>现在回到课件第 35–40 页，另看一道题。课件只用右边的邻居，给模型看 A，让它猜 cute。这里换了输入和打分权重。六个词的顺序仍是 <strong>A、cute、teddy、bear、is、reading</strong>，暂不计句点。V = 6 表示有 6 个候选词，d = 2 表示每个词用 2 个数表示。</p>
 <div class="net-flow" aria-label="从输入到预测的计算顺序">
 <div><strong>输入 · A 的 one-hot</strong><span>[1, 0, 0, 0, 0, 0]</span></div>
 <small>↓　查嵌入表 W₁（6 × 2）</small>

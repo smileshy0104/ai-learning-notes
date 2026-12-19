@@ -18,17 +18,47 @@ tags: ["RNN", "LSTM", "Word2Vec"]
 <p>First we will see how Word2Vec learns each row. Then an RNN will read the rows in order. As a sequence grows longer, the model needs to decide which information to keep. An LSTM gives it control over memory, and attention lets a translation model look back at the source.</p>
 
 <h2 id="part-2">1. How does Word2Vec learn from a sentence?</h2>
-<p>Take the slide example <span lang="en">A cute teddy bear is reading</span>. Pick <strong>teddy</strong> and look one word to either side. This range is the <strong>context window</strong>. It gives us two ways to set a prediction task.</p>
+<p><strong>Last time we looked up a row by ID. Who put the numbers in that row?</strong> Word2Vec starts each word with a row of values, usually small random numbers. It uses those numbers to predict words and adjusts them based on how well it does. The text supplies the answers, so we can give it sentences without specifying the vectors we want.</p>
+<p>Start with one kind of exercise, <strong>Skip-gram</strong>. In the sentence from slide 34, pick <strong>teddy</strong> and look one word to either side. This range is the <strong>context window</strong>.</p>
+<div class="math" lang="en">A　cute　<strong>[teddy]</strong>　bear　is　reading</div>
+<p><strong>Step 1. Make two exercises from the text.</strong> We see the sentence, but the model sees only the centre word. Each neighbour takes a turn as the answer.</p>
+<div class="table-wrap"><table class="component-table"><thead><tr><th scope="col">Example</th><th scope="col">Input</th><th scope="col">Target for scoring</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>teddy</td><td>cute</td></tr>
+<tr><th scope="row">2</th><td>teddy</td><td>bear</td></tr>
+</tbody></table></div>
+<p>Both inputs are identical, so the model gives the same probability distribution for both. We check the probability of cute in the first exercise and bear in the second. <strong>Giving both neighbours a little more probability can improve both predictions at once.</strong></p>
+<p><strong>Step 2. Use the vector to predict.</strong> Remember the <a href="embedding.html#part-3">embedding table E</a>? Here we call it W₁. Look up the row for teddy in W₁. A second table W₂ uses that row to score every candidate, and <a href="basics.html#part-7">softmax</a> turns the scores into probabilities.</p>
+<p><strong>Step 3. Change the row and try again.</strong> In this supplementary example we use the six words in the sentence as our vocabulary. To isolate the effect of the vector, hold the scoring table fixed and adjust only the two numbers for teddy. Take one update using the mean loss of both examples in a single batch.</p>
+<div class="table-wrap"><table class="component-table"><caption>Teaching example · The same W₂ scores both predictions</caption><thead><tr><th scope="col">What to check</th><th scope="col">Before</th><th scope="col">After</th></tr></thead><tbody>
+<tr class="selected"><th scope="row">Row for teddy in W₁</th><td>[0, 0]</td><td>[0.2, 0.2]</td></tr>
+<tr><th scope="row">Probability of cute</th><td>16.7%</td><td>19.0%</td></tr>
+<tr><th scope="row">Probability of bear</th><td>16.7%</td><td>19.0%</td></tr>
+<tr><th scope="row">Mean loss</th><td>1.792</td><td>1.663</td></tr>
+</tbody></table></div>
+<p><strong>Where is the result of learning stored?</strong> The next lookup of teddy gives [0.2, 0.2]. Those numbers keep changing during training. These two examples gave us one update. Learning how a word is used in different settings takes repeated practice across many sentences.</p>
+<details id="word2vec-update"><summary>Work it out · Where did the two 0.2s come from if the text never gave us those numbers?</summary>
+<p>Write the vector for teddy as [x, y]. For easy arithmetic, let x score cute and y score bear. Give the other four words a score of 0. In ordinary training W₂ usually learns too, and several components contribute to each score.</p>
+<div class="math">Vocabulary order　A, cute, teddy, bear, is, reading<br>Scores　[0, x, 0, y, 0, 0]<br>Shape　(1, 2) × (2, 6) → (1, 6)</div>
+<p>Start with [0, 0]. All six scores are zero, so each word gets 1/6. In the two exercises, cute is the answer half the time and bear the other half. As in the <a href="basics.html#batch-feedback">two-example gradient calculation</a>, the gradient for each score is its predicted probability minus its share of the targets.</p>
+<div class="math">Gradient for x = 1/6 − 1/2 = −1/3<br>Gradient for y = 1/6 − 1/2 = −1/3<br>With learning rate 0.6, both entries get the same update<br>New value = 0 − 0.6 × (−1/3) = 0.2</div>
+<p>Apply softmax again. Two scores are now 0.2 and the other four are still 0. The two neighbours receive equal probabilities, so the two losses are equal as well.</p>
+<div class="math">Before　1/6 ≈ 16.7%<br>After　exp(0.2) ÷ (2 × exp(0.2) + 4 × exp(0)) ≈ 19.0%<br>Mean loss　−ln(1/6) ≈ 1.792 → −ln(0.189576…) ≈ 1.663</div>
+<p>The value 0.2 depends on the starting vector, scoring rule and learning rate. Different choices can give different values.</p>
+</details>
+<details><summary>Try it · Move the centre to bear. Which two exercises do we get?</summary>
+<p>Look at <strong>teddy [bear] is</strong>. The pairs are bear → teddy and bear → is. We now look up and adjust the row for bear in W₁. The previous target bear has become the input.</p>
+</details>
+<p><strong>Why can words with similar uses develop similar vectors?</strong> In “I like apples” and “I like pears”, both apples and pears predict the neighbour “like”. They use the same scoring table. If they encounter similar neighbours in many sentences, they repeatedly receive similar signals. Even antonyms can have similar neighbours, so closeness alone cannot establish identical meanings.</p>
+<p>This use of prediction to learn vectors is called a <strong>proxy task</strong>. Page 34 also introduces CBOW. Compare which words we give the model and which we ask it to predict in the same window.</p>
 <div class="table-wrap"><table class="component-table"><caption>Two directions from page 34 · An illustrative window</caption>
 <thead><tr><th scope="col">Method</th><th scope="col">Given</th><th scope="col">Predict</th></tr></thead><tbody>
 <tr><th scope="row">CBOW<br>Continuous bag of words</th><td>cute and bear</td><td>teddy in the middle</td></tr>
 <tr><th scope="row">Skip-gram</th><td>teddy in the middle</td><td>cute and bear separately</td></tr>
 </tbody></table></div>
-<p>Imagine putting the surrounding words into a bag. Adding or averaging their vectors gives the same result if you swap the left and right words. Skip-gram can instead make two training pairs from this window, (teddy, cute) and (teddy, bear). The text itself supplies the answers.</p>
-<p>Using prediction to learn vectors makes prediction a <strong>proxy task</strong>. Words that often need to predict similar neighbours can develop similar directions under a shared scoring rule. Both synonyms and antonyms can fit similar contexts, so close directions alone cannot establish identical meanings.</p>
+<p>CBOW adds or averages the surrounding word vectors. Swapping the left and right words leaves the result unchanged, hence “bag of words”.</p>
 
 <h3 id="part-3">How do we get from A to cute?</h3>
-<p>Pages 35–40 simplify the exercise to predicting the word after A. Keep the six entries from the previous section in order, <strong>A, cute, teddy, bear, is, reading</strong>, omitting the full stop. V = 6 gives 6 candidates and d = 2 gives each word 2 numbers.</p>
+<p>Return to pages 35–40 for a separate exercise. The slides use only the right neighbour, giving the model A and asking it to predict cute. The input and scoring weights change. Keep the six words in the order <strong>A, cute, teddy, bear, is, reading</strong>, omitting the full stop. V = 6 gives 6 candidates and d = 2 gives each word 2 numbers.</p>
 <div class="net-flow" aria-label="Steps from input to prediction">
 <div><strong>Input · One-hot vector for A</strong><span>[1, 0, 0, 0, 0, 0]</span></div>
 <small>↓　Look up a row in W₁ (6 × 2)</small>
