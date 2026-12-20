@@ -4,75 +4,95 @@ title: "Lecture 4 overview: from reward to policy update"
 collection: cme295
 lecture: 4
 lang: en
-description: "Build the route through RL, policy gradients, PPO, GRPO and on-policy distillation, fixing notation first and derivations second."
+description: Score two answers about Teddy and see how the scoring rule changes what the model learns.
 order: 10
 kind: lesson
 status: published
 tags: [Lecture 4, RL, PPO, GRPO]
 ---
 
-## What does this lecture solve?
+## Both answers get the location right. Why check the reasoning?
 
-Lecture 3 established that you can “score an answer, then update the model”. Lecture 4 explains **why discrete generation can still be learned, how to compute the gradient, how to reuse expensive sampling, and how to constrain the update**.
+> Teddy is in a sealed box. Someone carries the box to the kitchen without opening it. Where is Teddy now?
 
-The whole thread is not five unrelated algorithms to memorise:
+<div class="intro-example">
+<div><span>Answer A</span><span>Teddy <strong>stayed inside</strong> the box and went with it to the kitchen.</span></div>
+<div><span>Answer B</span><span>Teddy <strong>climbed out</strong> of the box and walked to the kitchen.</span></div>
+</div>
 
-<div class="flow"><span class="chip">maximise expected reward</span><span class="arrow">→ policy gradient</span><span class="chip">subtract a baseline, cut noise</span><span class="arrow">→ PPO</span><span class="chip">compare within a group instead of a value model</span><span class="arrow">→ GRPO</span><span class="chip">look for denser feedback → distillation</span></div>
+Would you give both answers full marks? Both end with “the kitchen”. Read the question again and you’ll see the problem with B. How could Teddy climb out of a sealed box?
 
-## Recap of lecture 3
+Recall Lecture 3. Pretraining teaches a model to predict the next token, a small piece of text, given the text so far. In supervised fine-tuning (SFT), we can give the model A as a demonstration. In reinforcement learning (RL), the model tries an answer first. A rule or a model trained on human preferences then gives it a score called a **reward**.
 
-- Pretraining matches the next-token distribution of broad text.
-- SFT learns demonstrated answers under a prompt condition.
-- Preference optimisation and reasoning training need to judge “how good is an answer the model generated”.
-- The reward can come from a human-preference model or from verifiable rules.
+**How can a score make the model more likely to write A next time?**
 
-If probabilities, gradients and objective functions are still shaky, read [the basic toolbox](basics.html) and [lecture 3’s RLHF](l3-rlhf.html) first. The hand calculations here explain mechanisms; they are not results of real GPU training.
+## What happens when you change the scoring rule?
 
-## Notation used throughout
+Suppose the model can choose only A or B, with equal chances at first. The way it assigns probabilities to answers for a given question is its **policy**. Drawing an answer at random according to those probabilities is **sampling**.
 
-| Symbol | Meaning | Easy to confuse with |
+Switch the scoring rule and watch the green bars. Both runs start from the same point. The answers and probabilities are teaching examples.
+
+<!-- lab:l4-teddy -->
+
+- **Check the location alone** and both answers earn 1. The average score stays at 1 however often the model chooses A. The rule gives it no reason to prefer A.
+- **Also check the sealed box condition** and A earns 1 while B earns 0. As the probability of A rises from 50% to about 55%, the long-run average score rises from 0.50 to about 0.55. That average is the **expected reward**.
+
+Here we use the probabilities of both answers to calculate the average update direction. Training on a finite sample introduces noise, so even equally rewarded answers can produce a change on a single step.
+
+<details><summary>Where does 55% come from?</summary><p>Use the two-choice model from the policy gradient chapter. Think of the parameter θ as a dial. Turning it up makes A more likely. The sigmoid function converts the setting to a probability p = 1 / (1 + e<sup>−θ</sup>). Initially θ = 0, so p = 0.5.</p><p>With location alone, the expected reward is always 1 and its gradient is zero. With the extra check, the expected reward is p and its gradient is p(1 − p) = 0.25. For a visible change, choose a learning rate of 0.8. One gradient ascent step gives θ = 0 + 0.8 × 0.25 = 0.2, so p ≈ 0.5498. The learning rate sets the step size.</p></details>
+
+## How does the score reach the model?
+
+A language model writes one token at a time. After “Teddy”, it assigns probabilities to possible continuations. Choosing “stayed” or “climbed” changes the context for everything that follows.
+
+<div class="model-pipeline">
+<div><strong>Read</strong><span>Sealed box</span></div><b>→</b>
+<div><strong>Generate</strong><span>Sample text</span></div><b>→</b>
+<div><strong>Score</strong><span>Get reward</span></div><b>→</b>
+<div class="model-pipeline-focus"><strong>Gradient</strong><span>Find direction</span></div><b>→</b>
+<div><strong>Update</strong><span>Adjust weights</span></div><b>→</b>
+<div><strong>Try again</strong><span>New probabilities</span></div>
+</div>
+
+Focus on the **gradient**. The training program can look back at the probability the model assigned to each token it chose. How would the log probability of that answer change if we nudged the parameters? Its gradient describes that sensitivity. Weight these gradients by reward and average over many samples to estimate which way to move the parameters to raise expected reward. This is the idea behind **policy gradients**.
+
+Now give B a zero. Can the score alone tell you whether “climbed out” or “kitchen” caused the problem? Working out which steps contributed to the outcome is called **credit assignment**. The lecture returns to Teddy to show how a teacher can give more detailed feedback where “climbed” appears.
+
+## Questions to follow through Lecture 4
+
+The chapters follow the slides. Physical PDF page numbers count the cover as page 1.
+
+| Question | Reading | PDF pages |
 | --- | --- | --- |
-| x, y | prompt, complete answer | at token level, prefix s and action a |
-| R or r | reward | not used for probability ratios |
-| πθ | the policy being updated | an output distribution, not a reward model |
-| π_old | the older policy that generated this batch | refreshed after each resampling, fixed within a batch |
-| π_ref | frozen reference policy | usually unchanged across many batches |
-| ρ | ratio of current to old probability | not a reward |
-| A | advantage | goodness relative to a baseline, not a raw score |
-| J | maximisation objective | if the optimiser minimises, people write L=−J |
+| How does feedback change when the model tries its own answers? | Introduction and recap | 1–11 |
+| Who scores the answer? | [RL and reward](l4-rl-rewards.html) | 12–23 |
+| How can we make high-scoring answers more likely? | [Policy gradients and REINFORCE](l4-policy-gradient.html) | 24–33 |
+| How much better than usual? Which step helped? | [Baselines and credit assignment](l4-baselines.html) | 34–40 |
+| How can we reuse costly samples and avoid large updates? | [Importance sampling](l4-importance.html) · [PPO](l4-ppo.html) | 41–58 |
+| How far can small steps take us from the starting point? How does this connect to DPO? | [KL and three policies](l4-kl-policies.html) | 59–66 |
+| Can the average score on several attempts replace a learned value baseline? | [GRPO](l4-grpo.html) | 67–94 |
+| How do length, difficulty and exploration affect training? | [DAPO and Dr. GRPO](l4-grpo-refinements.html) | 95–110 |
+| Where can a teacher help as the student writes? | [On-policy distillation](l4-opd.html) | 111–134 |
+| Can you explain one update? | [Review and self-test](l4-review.html) | 135 |
 
-Slides 8–10 warn specifically that papers may use L for a maximisation objective and r for a ratio. Look at the definition and optimisation direction before trusting a letter.
+## Notation to look up as you read
 
-## Slide order and reading map
+The **current policy** learns, the **old policy** generated this batch, and the **reference policy** provides a long-term comparison.
 
-Page numbers are physical PDF pages including the cover; many consecutive pages unfold one diagram.
-
-| Thread | PDF pages | Reading |
+| Symbol | Meaning | How to read it |
 | --- | --- | --- |
-| Recap and conventions | 1–11 | This page |
-| Reinforcement learning and reward | 12–23 | [RL and reward](l4-rl-rewards.html) |
-| Policy gradients and REINFORCE | 24–33 | [Policy gradient derivation](l4-policy-gradient.html) |
-| Three questions and baselines | 34–40 | [Baselines and credit assignment](l4-baselines.html) |
-| PPO: value, sample reuse, clipping | 41–58 | [Importance sampling](l4-importance.html), [PPO](l4-ppo.html) |
-| KL, reference policy, the DPO link | 59–66 | [KL and three policies](l4-kl-policies.html) |
-| GRPO and comparisons | 67–94 | [GRPO](l4-grpo.html) |
-| Length, difficulty and exploration | 95–110 | [Normalisation and refinements](l4-grpo-refinements.html) |
-| On-policy distillation | 111–134 | [Credit assignment and reverse KL](l4-opd.html) |
-| Wrap-up and self-test | 135 | [Review](l4-review.html) |
+| x, y | Prompt, complete answer | x is the box question and y is the full text of A or B |
+| s, a | State, action | s includes the question and text so far, a is the next token |
+| R, r | Return, step reward | With only a final reward and no discounting, the return equals the final score |
+| πθ | Current policy | Parameters θ determine how likely A is now |
+| π_old | Old policy | Fixed within a batch and refreshed for new sampling |
+| π_ref | Reference policy | Usually frozen across batches to measure drift |
+| ρ | Probability ratio | Current divided by old probability for the same choice in the same context |
+| A | Advantage | How much better than the baseline, unrelated to the label on answer A |
+| J | Objective to maximise | For example, expected reward. To minimise a loss, use L = −J |
 
-## One task runs through the lecture: Teddy in a sealed box
+Slides 8–10 point out that papers may use r for a ratio and L for an objective to maximise. **Who sampled the answer? What stays fixed? Which parameters are we differentiating with respect to? Are we maximising or minimising?**
 
-Problem: Teddy is in a sealed box, the box is carried to the kitchen — where is Teddy? Assuming the box was never opened during the move, the answer is “the kitchen”.
+For background, see [the basic toolbox](basics.html) and [Lecture 3 on RLHF](l3-rlhf.html).
 
-Both candidates write “the kitchen” but may use different reasoning:
-
-- Correct: Teddy stayed in the box, the box went to the kitchen, so Teddy is in the kitchen.
-- Wrong: Teddy climbed out of the box and walked to the kitchen himself.
-
-Checking only the final location gives both full marks, yet the second violates the stated condition. This example runs through outcome rewards, token-level credit assignment and teacher feedback.
-
-## Reading notes
-
-The material follows the lecture 4 slides and the automatic English transcript, with teaching calculations and common pitfalls added. Derivations here use discrete sums; where the slides present trajectory integrals the core identity is the same. GAE is supplementary and does not require a full RL course first.
-
-For every formula, ask: **who samples? which quantity is fixed? what is differentiated with respect to? is it maximise or minimise?**
+These notes follow the slides and English transcript. Teddy appears on pages 111–134. The two-choice calculation is a teaching supplement. Later chapters use discrete sums to explain trajectory integrals. Generalised advantage estimation (GAE) is optional.

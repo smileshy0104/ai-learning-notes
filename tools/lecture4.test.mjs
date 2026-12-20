@@ -54,11 +54,11 @@ test('reverse KL fixed-prefix gradient agrees with finite differences',()=>{
  const h=1e-5;near(analytic,(objective(theta+h)-objective(theta-h))/(2*h),1e-8);
 });
 test('static lecture four labs render complete presets and valid default choices',()=>{
- for(const [name,count] of [['baseline',2],['ppo-clip',2],['length-weight',2],['kl-direction',3]]){
+ for(const [name,count] of [['teddy',2],['token-choice',2],['policy-step',3],['baseline',3],['ppo-clip',2],['length-weight',2],['kl-direction',3]]){
   const html=renderLecture4Lab(name);
   assert.equal((html.match(/ checked/g)??[]).length,1);
   assert.equal((html.match(/class="l4-panel /g)??[]).length,count);
  }
  assert.throws(()=>renderLecture4Lab('unknown'));
 });
-registerLectureContract({number:4, labs:4});
+registerLectureContract({number:4, labs:7});

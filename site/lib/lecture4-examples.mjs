@@ -2,10 +2,11 @@
 export const sigmoid = x => 1 / (1 + Math.exp(-x));
 export function bernoulliGradient(theta, rewards=[1,0], baseline=0) {
   const p=sigmoid(theta);
-  const samples=[(rewards[0]-baseline)*(1-p),(rewards[1]-baseline)*(-p)];
+  const logGradients = [1 - p, -p];
+  const samples = logGradients.map((gradient, i) => (rewards[i] - baseline) * gradient);
   const mean=p*samples[0]+(1-p)*samples[1];
   const variance=p*(samples[0]-mean)**2+(1-p)*(samples[1]-mean)**2;
-  return {p,samples,mean,variance};
+  return {p,samples,mean,variance,logGradients};
 }
 export function importanceExpectation(oldPolicy,currentPolicy,rewards) {
   if(oldPolicy.length!==currentPolicy.length||rewards.length!==oldPolicy.length)throw new Error('Distribution length mismatch');
@@ -35,14 +36,23 @@ export function gae(rewards,values,gamma=1,lambda=1) {
   return output;
 }
 const f=n=>n.toFixed(4);
-// 四个实验的面板文案；中文保持既有输出，英文为对应翻译。
 const labStrings = {
  zh: {
-    baselineTitle: '实验：101与100的奖励，减去基线后梯度怎样变化？',
-    baselineOptions: ['不减基线', '基线 b=100.5'],
-    baselineHead: ['采样结果', '概率', 'R−b', '∂lnπ/∂θ', '单样本梯度估计'],
-    good: '好回答', bad: '差回答',
-    baselineNote: (mean, variance) => `梯度估计期望 <strong>${mean}</strong>，方差 <strong>${variance}</strong>。本例在θ=0处，这个基线恰好消掉方差；不代表所有任务都能找到零方差基线。`,
+    teddyTitle: '实验：更新一次后，选 A 的概率会变吗？',
+    teddyOptions: ['只看地点', '还要符合题意'],
+    teddyStages: ['更新前', '更新后'],
+    teddyScores: score => `A 得 1 分，B 得 ${score} 分`,
+    choiceTitle: '实验：给“Teddy 在”选下一个 token',
+    locations: ['厨房', '客厅'],
+    prefix: 'Teddy 在',
+    choiceMetrics: ['这一步的概率', '整句概率', '最终奖励'],
+    stepTitle: '实验：更新一次后，选“厨房”的概率是多少？',
+    stepOptions: ['抽到厨房', '抽到客厅', '按概率平均'],
+    stepMetrics: ['梯度估计 g', '学习率 η', '更新后的 θ'],
+    baselineTitle: '实验：抽到不同回答，旋钮往哪边调？',
+    baselineOptions: ['不减基线', '减去平均分 100.5', '只减 100'],
+    directions: ['向左', '不动', '向右'],
+    gradientMean: '平均梯度', gradientVariance: '方差',
     ppoTitle: '实验：同样的比率，优势正负决定裁剪在哪边',
     ppoOptions: ['A=+1', 'A=−1'],
     ppoHead: ['ρ', 'ρA', 'clip(ρ)A', 'min，两者较小值'],
@@ -62,11 +72,21 @@ const labStrings = {
     klNote: (forward, reverse) => `KL(S∥T)=<strong>${forward}</strong>，KL(T∥S)=<strong>${reverse}</strong>。单项可为负，完整KL才非负；“mode seeking”是受约束拟合中的倾向，不是任何参数空间下的定理。`,
   },
   en: {
-    baselineTitle: 'Lab: rewards of 101 and 100 — how does subtracting a baseline change the gradient?',
-    baselineOptions: ['no baseline', 'baseline b=100.5'],
-    baselineHead: ['sample', 'probability', 'R−b', '∂lnπ/∂θ', 'single-sample gradient estimate'],
-    good: 'good answer', bad: 'bad answer',
-    baselineNote: (mean, variance) => `Gradient estimate mean <strong>${mean}</strong>, variance <strong>${variance}</strong>. At θ=0 in this example the baseline happens to remove the variance; that does not mean every task admits a zero-variance baseline.`,
+    teddyTitle: 'Lab: how likely is A after one update?',
+    teddyOptions: ['Location only', 'Also check the sealed box'],
+    teddyStages: ['Before', 'After'],
+    teddyScores: score => `Reward for A = 1, reward for B = ${score}`,
+    choiceTitle: 'Lab: choose the next token after “Teddy is in the”',
+    locations: ['kitchen', 'living room'],
+    prefix: 'Teddy is in the',
+    choiceMetrics: ['Next token', 'Whole answer', 'Final reward'],
+    stepTitle: 'Lab: how likely is “kitchen” after one update?',
+    stepOptions: ['Sample kitchen', 'Sample living room', 'Weight by probability'],
+    stepMetrics: ['Gradient g', 'Step size η', 'Updated θ'],
+    baselineTitle: 'Lab: which way does each sample turn the dial?',
+    baselineOptions: ['No baseline', 'Subtract the mean (100.5)', 'Subtract 100'],
+    directions: ['Left', 'Stay', 'Right'],
+    gradientMean: 'Mean gradient', gradientVariance: 'Variance',
     ppoTitle: 'Lab: same ratio — the sign of the advantage decides which side gets clipped',
     ppoOptions: ['A=+1', 'A=−1'],
     ppoHead: ['ρ', 'ρA', 'clip(ρ)A', 'min (the smaller value)'],
@@ -90,12 +110,62 @@ const labStrings = {
 function lab(name,title,options,panels,checked=0) {
  return `<div class="l4-lab"><p class="l4-lab-title">${title}</p>${options.map((_,i)=>`<input class="l4-radio" type="radio" name="${name}" id="${name}-${i}" ${i===checked?'checked':''}>`).join('')}<div class="l4-choices">${options.map((label,i)=>`<label for="${name}-${i}">${label}</label>`).join('')}</div>${panels.map((html,i)=>`<div class="l4-panel ${name}-panel-${i}">${html}</div>`).join('')}</div>`;
 }
+function probabilityBars(stages, before, after, digits = 1) {
+  return [before, after].map((probability, index) => {
+    const stage = stages[index];
+    return `<div class="teddy-probability"><span>${stage}</span><progress aria-label="${stage}" value="${probability}" max="1"></progress><strong>${(probability * 100).toFixed(digits)}%</strong></div>`;
+  }).join('');
+}
+
+function metricsRow(labels, values) {
+  const cells = labels.map((label, index) => `<div><span>${label}</span><strong>${values[index]}</strong></div>`);
+  return `<div class="l4-choice-metrics">${cells.join('')}</div>`;
+}
+
 export function renderLecture4Lab(name, lang = 'zh') {
  const S = labStrings[lang] ?? labStrings.zh;
- if(name==='baseline')return lab('baseline',S.baselineTitle,S.baselineOptions,[0,100.5].map(b=>{
-  const r=bernoulliGradient(0,[101,100],b);
-  return `<table><thead><tr><th>${S.baselineHead[0]}</th><th>${S.baselineHead[1]}</th><th>${S.baselineHead[2]}</th><th>${S.baselineHead[3]}</th><th>${S.baselineHead[4]}</th></tr></thead><tbody><tr><th>${S.good}</th><td>0.5</td><td>${f(101-b)}</td><td>0.5</td><td>${f(r.samples[0])}</td></tr><tr><th>${S.bad}</th><td>0.5</td><td>${f(100-b)}</td><td>−0.5</td><td>${f(r.samples[1])}</td></tr></tbody></table><p>${S.baselineNote(f(r.mean), f(r.variance))}</p>`;
- }));
+ if (name === 'policy-step') {
+   const learningRate = 0.2;
+   const {p, samples, mean} = bernoulliGradient(0);
+   const panels = [...samples, mean].map(gradient => {
+     const theta = learningRate * gradient;
+     const bars = probabilityBars(S.teddyStages, p, sigmoid(theta), 2);
+     return bars + metricsRow(S.stepMetrics, [gradient, learningRate, theta]);
+   });
+   return lab(name, S.stepTitle, S.stepOptions, panels);
+ }
+ if (name === 'token-choice') {
+   const prefixProbability = 0.5 * 0.8;
+   const panels = [0.25, 0.60].map((probability, index) => {
+     const reward = index === 0 ? 1 : 0;
+     const values = [`${probability * 100}%`, `${Math.round(prefixProbability * probability * 100)}%`, reward];
+     return `<div class="l4-completion">${S.prefix} <strong>${S.locations[index]}</strong></div>${metricsRow(S.choiceMetrics, values)}`;
+   });
+   return lab(name, S.choiceTitle, S.locations, panels);
+ }
+ if (name === 'teddy') {
+   const learningRate = 0.8;
+   const panels = [1, 0].map(scoreB => {
+     const {p, mean} = bernoulliGradient(0, [1, scoreB]);
+     const updated = sigmoid(learningRate * mean);
+     return `<div class="teddy-scores">${S.teddyScores(scoreB)}</div>${probabilityBars(S.teddyStages, p, updated)}`;
+   });
+   return lab(name, S.teddyTitle, S.teddyOptions, panels);
+ }
+ if (name === 'baseline') {
+   const rewards = [101, 100];
+   const panels = [0, 100.5, 100].map(baseline => {
+     const {logGradients, samples, mean, variance} = bernoulliGradient(0, rewards, baseline);
+     const rows = samples.map((gradient, index) => {
+       const direction = Math.sign(gradient) + 1;
+       const arrow = ['←', '·', '→'][direction];
+       const equation = `${rewards[index] - baseline} × (${logGradients[index]}) = ${gradient}`;
+       return `<div class="l4-gradient-row"><strong>${S.locations[index]}</strong><span>${equation}</span><b>${arrow} ${S.directions[direction]}</b></div>`;
+     });
+     return rows.join('') + `<div class="l4-gradient-summary"><span>${S.gradientMean} <strong>${mean}</strong></span><span>${S.gradientVariance} <strong>${f(variance)}</strong></span></div>`;
+   });
+   return lab(name, S.baselineTitle, S.baselineOptions, panels);
+ }
  if(name==='ppo-clip')return lab('ppo-clip',S.ppoTitle,S.ppoOptions,[1,-1].map(a=>`<table><thead><tr><th>${S.ppoHead[0]}</th><th>${S.ppoHead[1]}</th><th>${S.ppoHead[2]}</th><th>${S.ppoHead[3]}</th></tr></thead><tbody>${[.5,.8,1,1.2,1.5].map(r=>{const s=clippedSurrogate(r,a);return `<tr><th>${r.toFixed(1)}</th><td>${f(s.raw)}</td><td>${f(s.clipped)}</td><td>${f(s.value)}</td></tr>`;}).join('')}</tbody></table><p>${a>0?S.ppoPositive:S.ppoNegative}${S.ppoNote}</p>`));
  if(name==='length-weight') {
   const lengths=[2,6],w=normalizationWeights(lengths);
