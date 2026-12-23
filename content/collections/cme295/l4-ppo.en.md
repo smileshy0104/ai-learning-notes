@@ -4,100 +4,129 @@ title: "PPO: value, advantage and the two sides of clipping"
 collection: cme295
 lecture: 4
 lang: en
-description: "Understand advantage from the definitions of V and Q, add local feedback with TD and GAE, and hand-compute the PPO clipped surrogate instead of memorising the formula."
+description: A token rises from 50% to 75%. When does PPO stop encouraging the increase, and when does it push back? Explore value, advantage and clipping with Teddy.
 order: 60
 kind: lesson
 status: published
 tags: [PPO, Value function, Advantage, GAE, Clipping]
 ---
 
-## 1. What is PPO trying to improve?
+## 1. From 50% to 75% in both cases. Keep going?
 
-PDF pages 41–58. PPO = Proximal Policy Optimization; it commonly uses value estimates to reduce feedback noise and a surrogate objective to limit how far one batch can reward certain directions.
+Teddy is in a sealed box carried into the kitchen. After “Teddy is in the”, the model can choose only “kitchen” or “living room”. The old policy assigns each a 50% chance.
 
-The original PPO paper has several forms, and KL and value implementations in LLMs follow different conventions. This page covers the most common clipped surrogate and does not equate one RLHF recipe with all of PPO.
+Imagine checking the results of two independent training runs.
 
-## 2. Define V, Q and A separately
+<div class="intro-example">
+<div><span>Run one</span><span>The probability of <strong>kitchen</strong> rose from 50% to 75%. The model is more likely to be right. Should we keep pushing?</span></div>
+<div><span>Run two</span><span>The probability of <strong>living room</strong> rose from 50% to 75%. The model is more likely to be wrong. How do we correct it?</span></div>
+</div>
 
-```text
-Vπ(s)=E[future return | current state s, then act by π]
-Qπ(s,a)=E[future return | current s, take a first, then act by π]
-Aπ(s,a)=Qπ(s,a)−Vπ(s)
-```
+Using the [previous chapter’s calculation](l4-importance.html), both observations give `ρ = 0.75 ÷ 0.50 = 1.5`. The ratio tells us that the choice we are checking has become more frequent. To judge whether that helps, we also need to know how well the choice pays off.
 
-V asks “what usually happens”, A asks “how much better than usual is this action”. “Value” here is an estimate of task return, not a moral or factual score.
+**Proximal Policy Optimization (PPO)** uses advantage to identify which direction helps. Clipping controls how much incentive a batch can keep providing in that direction. This chapter covers the common clipped version of PPO.
 
-An LM state can be the prompt plus part of the answer, and the action is the next token. A value model estimates the final outcome from each prefix, while an RM usually scores a complete answer; they must not be merged into one model.
+## 2. What do value and advantage tell us?
 
-## 3. How should the slides’ box example be read?
+Pause after “Teddy is in the”. Choosing “kitchen” earns 1 and choosing “living room” earns 0. The answer ends there. Use the old policy that generated the batch to work out the expected returns.
 
-Generating “In the box.”, the value estimates for successive prefixes are 0.6, 0.7, 0.95 and 1.0. Writing “box” raises the estimate by 0.25 over what came before, a local-contribution intuition.
-
-But a strict advantage is not an arbitrary difference of two V values. Immediate reward and future value must be included, or an estimate such as return minus baseline must be used.
-
-```text
-TD residual δ_t = r_t + γ V(s_{t+1}) − V(s_t)
-```
-
-If that step has r=0, γ=1 and the two values 0.70 and 0.95, then δ=0.25. It is a learned estimate; it does not prove the token “box” had exactly 0.25 of causal effect.
-
-## 4. GAE as supplementary intuition
-
-The slides leave GAE as optional reading. To avoid the misconception “advantage is just two V values subtracted”, here is the common structure:
+| Symbol | Question | Calculation |
+| --- | --- | --- |
+| State value V(s) | Before choosing, what do we expect to earn if we act as usual? | 0.5 × 1 + 0.5 × 0 = 0.5 |
+| Action value Q(s,a) | What if we choose a now and then act as usual? | Kitchen earns 1, living room earns 0 |
+| Advantage A(s,a) | How much better than usual is that choice? | Kitchen gives 1 − 0.5 = +0.5, living room gives 0 − 0.5 = −0.5 |
 
 ```text
-Â_t = Σ_l (γλ)^l δ_{t+l}
+Advantage = expected return after choosing a − expected return before choosing
+Aπ(s,a) = Qπ(s,a) − Vπ(s)
 ```
 
-It distributes information from several future TD residuals back to the current step, trading bias against variance.
+Here s includes the prompt and prefix, a is the next token and π is the policy followed thereafter. In this example, choosing the final token determines the score. If the model still has to explain its answer, Q also accounts for the possible continuations.
 
-Two-step teaching example: rewards [0,1], state values [0.6,0.8,0], γ=1. Then δ=[0.2,0.2]. With λ=1, GAE=[0.4,0.2]; with λ=0, [0.2,0.2].
+Back to the two runs. “Kitchen” has positive advantage, so we want it more often. “Living room” has negative advantage, so we want it less often. **At the same ρ = 1.5, the first run moved in the desired direction and the second went the wrong way.**
 
-The terminal state has V=0, and masking, truncation and bootstrapping must be handled correctly. In policy optimisation Â is usually not a target the policy loss may freely modify.
+## 3. How can we judge a step before the answer is complete?
 
-## 5. The PPO clipped objective
+Suppose the model is writing a long response and the evaluator waits until the end. We can train a **value model (critic)** to predict the return from the text so far. Each new token lets us see how that prediction changes.
+
+The slides illustrate this with “In the box.” The estimates progress through 0.60, 0.70, 0.95 and 1.00. Focus on the step that adds “box”.
+
+<div class="architecture-map">
+<div><strong>Before</strong>In the<small>Predicted return 0.70</small></div>
+<div><strong>Action</strong>Choose box<small>Immediate reward 0</small></div>
+<div><strong>After</strong>In the box<small>Predicted return 0.95</small></div>
+</div>
+
+The immediate reward is zero, but the forecast rose by 0.25. The **temporal difference (TD) residual** combines the reward just received with the new forecast and compares their sum with the previous forecast.
 
 ```text
-ρ_t = πθ(a_t|s_t)/π_old(a_t|s_t)
-J_clip = E_old[min(ρ_t Â_t, clip(ρ_t,1−ε,1+ε) Â_t)]
+δₜ = immediate reward + discounted next value − current value
+   = rₜ + γ V(sₜ₊₁) − V(sₜ)
+   = 0 + 1 × 0.95 − 0.70
+   = +0.25
 ```
 
-- ρ=1: this action’s probability at this state is unchanged — not that the whole policy is identical everywhere.
-- Â>0: we want this action’s probability to rise.
-- Â<0: we want it to fall.
-- min chooses the conservative term, and J is **maximised**.
+Here the discount factor γ is 1. We can use +0.25 as a one-step advantage estimate. The critic can be wrong, so this is a clue about the contribution of “box”. A hat in Â indicates an estimate based on samples.
+
+<details><summary>Optional · How does GAE bring later feedback back to this step?</summary><p>Generalized Advantage Estimation (GAE) takes a weighted sum of current and future TD residuals. A larger λ usually gives later feedback more weight. Adjusting λ trades off bias and variance.</p><pre><code>Âₜ = δₜ + γλ δₜ₊₁ + (γλ)² δₜ₊₂ + …</code></pre><p>In a two-step teaching example the rewards are 0 and 1, the state values are 0.6, 0.8 and 0, and γ = 1. The first residual is 0 + 0.8 − 0.6 = 0.2. The second is 1 + 0 − 0.8 = 0.2.</p><p>With λ = 0 each step uses its own residual, giving [0.2, 0.2]. With λ = 1 the first step also receives feedback from the second, giving [0.4, 0.2]. A truly terminal state has zero future value. At a length cutoff, the task determines whether to bootstrap from a remaining value estimate. Mask padding positions.</p></details>
+
+## 4. How does PPO decide when to stop?
+
+[Importance sampling](l4-importance.html) lets us reuse a batch of old answers for several updates. Repeatedly increasing the probability of the same high-scoring response could take us far from the policy that generated the batch.
+
+PPO computes two terms per sampled action. Set the clipping width ε to 0.2, giving ratio thresholds of 0.8 and 1.2.
+
+1. The **raw term** multiplies the actual ratio by the advantage, giving `ρ × Â`.
+2. The **clipped term** first limits the ratio to [0.8, 1.2], then multiplies by the advantage, giving `clip(ρ, 0.8, 1.2) × Â`.
+3. **Take the smaller term** as the sample’s contribution to the objective. Training aims to maximise the average contribution.
+
+In both opening runs, ρ is 1.5 and the second term uses the clipped ratio of 1.2.
+
+| Action being checked | Raw term | Clipped term | Minimum |
+| --- | --- | --- | --- |
+| Kitchen, Â = +0.5 | 1.5 × 0.5 = 0.75 | 1.2 × 0.5 = 0.60 | **0.60** |
+| Living room, Â = −0.5 | 1.5 × (−0.5) = −0.75 | 1.2 × (−0.5) = −0.60 | **−0.75** |
+
+“Kitchen” has already moved far enough in the desired direction. Further increases still yield 0.60. “Living room” moved the wrong way. The objective keeps falling as that probability grows, giving the optimiser an incentive to bring it down.
+
+## 5. Why does the flat side switch with the sign?
+
+For readability, the graph uses advantages of +1 and −1. The horizontal axis is the ratio ρ. The vertical axis is one sample’s contribution to the objective. **Follow the solid line uphill** and see which side becomes flat. The dashed line shows where the raw term would continue.
 
 <!-- lab:l4-ppo-clip -->
 
-### Why not flatten both directions?
+- **Positive advantage.** Moving right raises the objective. Above 1.2 the line flattens and this sample stops encouraging further increases. If the ratio falls to 0.5, the objective is still 0.5 and moving right helps.
+- **Negative advantage.** Moving left raises the objective. Below 0.8 the line flattens and this sample stops encouraging further decreases. If the ratio rises to 1.5, the objective falls to −1.5 and moving left still corrects the mistake.
 
-With ε=0.2:
+Look closely at the left end for negative advantage. At ρ = 0.5 and Â = −1, the raw term is −0.5 and the clipped term is −0.8. Of those two numbers, **−0.8 is smaller**, so the solid line stays at −0.8. Multiply before comparing to see how the negative sign reverses the ordering.
 
-- A=+1, ρ=1.5: raw=1.5, clipped=1.2, take 1.2, so further increases stop being rewarded.
-- A=−1, ρ=0.5: raw=−0.5, clipped=−0.8, take −0.8, so further decreases stop being rewarded.
-- A=−1, ρ=1.5: take −1.5 rather than −1.2, so wrongly raising a bad action’s probability is still penalised.
-- A=+1, ρ=0.5: take 0.5, so wrongly lowering a good action’s probability can still be corrected.
+<details><summary>Match the graph to the PPO formula</summary><pre><code>ρₜ = πθ(aₜ | sₜ) / π_old(aₜ | sₜ)
+J_clip = E_old[min(ρₜ Âₜ, clip(ρₜ, 1−ε, 1+ε) Âₜ)]</code></pre><p>The old policy supplies the samples. For the same prefix and chosen action, divide the current probability by the old sampling probability. Take the smaller term at each position, then average over old samples. With gradient descent, minimise −J_clip. The old probabilities and estimated advantages usually stay fixed during the policy update. Gradients flow through the current probabilities.</p></details>
 
-So “all gradients are zero outside the range” is wrong; only **that sample’s term** on the saturated branch stops rewarding further movement in the same direction.
+## 6. Can the probability keep moving on the flat side?
 
-## 6. What clipping is not
+Yes. With an old probability of 50%, a ratio of 1.2 corresponds to a current probability of 60%. In the opening example, the probability already reached 75%. PPO still uses 75% to calculate the actual ratio of 1.5. **The flat line describes this sample’s contribution to the objective.** Other samples and losses can still move the probability through shared parameters.
 
-- It is not gradient clipping; one changes the objective, the other limits gradient magnitude.
-- It does not project the real πθ or ρ back into the interval.
-- It does not guarantee KL stays under a bound after arbitrarily many steps.
-- It does not stop other samples, shared parameters or other losses from moving that action’s probability.
+Gradient clipping directly limits gradient magnitude. PPO clipping acts when computing the objective. Training still requires learning-rate control, limits on updates per batch, fresh samples and monitoring for policy drift. This formula alone gives no fixed bound on KL divergence across multiple updates.
 
-PPO also needs learning-rate control, update counts, KL monitoring and sample refresh; one clip does not guarantee stability.
+## 7. Who predicts and who evaluates?
 
-## 7. The cost of a value model
+| Role | Responsibility | During training |
+| --- | --- | --- |
+| Current policy (actor) | Assign probabilities to next tokens | Updated through the policy objective |
+| Value model (critic) | Predict future return from a prefix | Learns from return targets |
+| Reward model (RM) or rule | Evaluate the generated result | Usually fixed during policy updates |
+| Old policy | Supply the probabilities used to generate this batch | Fixed within a batch, refreshed for new sampling |
+| Reference policy | Provide a long-term comparison | Usually frozen across batches |
 
-Usually the policy objective and a value regression loss are optimised together, possibly with entropy or other terms. Value and policy may share part of the backbone or be separate models; the implementation must say, and it is not necessarily two fully independent parameter sets.
-
-The RM and reference are often frozen, while the value model follows policy data. An extra value estimate brings memory, training and error-management cost — the part GRPO tries to simplify.
+The policy and value model may share a backbone or train separately. A common training loss includes value prediction error and sometimes an entropy term to encourage exploration. Training a critic requires memory and computation, and prediction errors affect the advantage estimates. Later, [GRPO](l4-grpo.html) compares multiple responses to one prompt to avoid training this critic.
 
 ## Check your understanding
 
-<details><summary>Why still take min when A is negative?</summary><p>Multiplying by a negative flips the ordering. Once ρ drops below the lower bound, min selects the more negative constant term, cutting the reward for further decreases; when ρ is too high the negative penalty remains.</p></details>
-<details><summary>If the value model outputs 0.95, is that “95% certain the logic is correct”?</summary><p>Only approximately, under specific interpretations of the reward and calibration. Generally it is an estimate under the training return definition, not the truth of each reasoning step.</p></details>
+<details><summary>At ρ = 1.5, can we conclude the sample gradient is zero?</summary><p>Check the advantage. With ε = 0.2 a positive advantage puts the sample on the flat right side, where the derivative with respect to the ratio is zero. A negative advantage keeps it on a slope. Raising the ratio makes the objective worse.</p></details>
+<details><summary>Does ρ = 1 imply zero advantage?</summary><p>It means the two policies assign the same probability to this action at this prefix. The action could still do better or worse than average.</p></details>
+<details><summary>Does a value of 0.95 mean the reasoning is 95% likely to be correct?</summary><p>The critic predicts the return defined for training. If return is a binary indicator and the estimate is well calibrated, it can approximate that event’s probability. A final-location check alone cannot certify every reasoning step.</p></details>
 
-Source: PDF pages 42–58. The two-step GAE example is supplementary; a full implementation must handle termination and sampling details.
+How far can many small updates take us from the starting point? The next chapter introduces [KL divergence and three policies](l4-kl-policies.html) to measure long-term drift.
+
+Based on PDF pages 41–58. The two-choice Teddy scenario, ratio plots and two-step GAE calculation are teaching supplements. Token boundaries and values illustrate the mechanisms.

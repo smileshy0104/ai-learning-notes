@@ -1,5 +1,8 @@
 .l4-lab{border:1px solid var(--line);background:#fafcf7;background:light-dark(#fafcf7,#151b16);border-radius:10px;padding:20px;margin:25px 0;overflow-x:auto}.lesson-content .l4-lab-title{font-size:14px;font-weight:650;margin:0 0 17px}.l4-radio{position:absolute;width:1px;height:1px;opacity:0}.l4-choices{display:flex;gap:9px;flex-wrap:wrap;margin-bottom:18px}.l4-choices label{font-size:12px;padding:8px 12px;border:1px solid var(--line);border-radius:6px;cursor:pointer}.l4-panel{display:none}#baseline-0:checked~.baseline-panel-0,#baseline-1:checked~.baseline-panel-1,#ppo-clip-0:checked~.ppo-clip-panel-0,#ppo-clip-1:checked~.ppo-clip-panel-1,#length-weight-0:checked~.length-weight-panel-0,#length-weight-1:checked~.length-weight-panel-1,#kl-direction-0:checked~.kl-direction-panel-0,#kl-direction-1:checked~.kl-direction-panel-1,#kl-direction-2:checked~.kl-direction-panel-2{display:block}#baseline-0:checked~.l4-choices label[for=baseline-0],#baseline-1:checked~.l4-choices label[for=baseline-1],#ppo-clip-0:checked~.l4-choices label[for=ppo-clip-0],#ppo-clip-1:checked~.l4-choices label[for=ppo-clip-1],#length-weight-0:checked~.l4-choices label[for=length-weight-0],#length-weight-1:checked~.l4-choices label[for=length-weight-1],#kl-direction-0:checked~.l4-choices label[for=kl-direction-0],#kl-direction-1:checked~.l4-choices label[for=kl-direction-1],#kl-direction-2:checked~.l4-choices label[for=kl-direction-2]{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}.l4-radio:focus-visible~.l4-choices{outline:2px solid var(--accent);outline-offset:4px}.lesson-content .l4-panel table{display:table}.l4-panel p{font-size:12px}@media(max-width:650px){.l4-lab{padding:14px}.l4-choices label{font-size:11px;padding:7px 9px}}
 
+#importance-0:checked ~ .importance-panel-0,
+#importance-1:checked ~ .importance-panel-1,
+#importance-2:checked ~ .importance-panel-2,
 #baseline-2:checked ~ .baseline-panel-2,
 #policy-step-0:checked ~ .policy-step-panel-0,
 #policy-step-1:checked ~ .policy-step-panel-1,
@@ -10,6 +13,9 @@
 #teddy-1:checked ~ .teddy-panel-1 {
   display: block;
 }
+#importance-0:checked ~ .l4-choices label[for=importance-0],
+#importance-1:checked ~ .l4-choices label[for=importance-1],
+#importance-2:checked ~ .l4-choices label[for=importance-2],
 #baseline-2:checked ~ .l4-choices label[for=baseline-2],
 #policy-step-0:checked ~ .l4-choices label[for=policy-step-0],
 #policy-step-1:checked ~ .l4-choices label[for=policy-step-1],
@@ -67,6 +73,34 @@
   font-size: 20px;
   font-variant-numeric: tabular-nums;
 }
+.l4-papers {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 4px;
+  text-align: center;
+}
+.l4-papers > * {
+  border-radius: 4px;
+  background: var(--soft);
+}
+.l4-papers b {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.l4-batch > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.l4-batch + .l4-choice-metrics > div:nth-child(2) {
+  color: var(--accent);
+  background: var(--soft);
+}
 .l4-gradient-row,
 .l4-gradient-summary {
   font-size: 14px;
@@ -98,4 +132,50 @@
     grid-row: 2;
     grid-column: 1 / -1;
   }
+}
+
+.l4-ppo-key {
+  display: flex;
+  justify-content: center;
+  gap: 18px;
+  font-size: 13px;
+}
+.l4-ppo-key span::before {
+  content: "";
+  display: inline-block;
+  width: 24px;
+  margin-right: 6px;
+  vertical-align: middle;
+  border-top: 2px dashed var(--muted);
+}
+.l4-ppo-key span + span::before {
+  border-top: 3px solid var(--accent);
+}
+.l4-ppo-plot {
+  display: block;
+  width: min(100%, 510px);
+  margin: 8px auto;
+  font-size: 14px;
+  fill: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.l4-ppo-plot line {
+  stroke: var(--line);
+}
+.l4-ppo-plot polyline {
+  fill: none;
+}
+.l4-ppo-plot circle {
+  fill: var(--accent);
+}
+.lesson-content .l4-ppo-plot + p {
+  text-align: center;
+  color: var(--accent);
+  font-size: 14px;
+}
+.lesson-content .l4-panel .l4-ppo-values :is(th, td) {
+  text-align: center;
+  padding: 6px 3px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }

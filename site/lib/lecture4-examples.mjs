@@ -53,12 +53,14 @@ const labStrings = {
     baselineOptions: ['不减基线', '减去平均分 100.5', '只减 100'],
     directions: ['向左', '不动', '向右'],
     gradientMean: '平均梯度', gradientVariance: '方差',
-    ppoTitle: '实验：同样的比率，优势正负决定裁剪在哪边',
-    ppoOptions: ['A=+1', 'A=−1'],
-    ppoHead: ['ρ', 'ρA', 'clip(ρ)A', 'min，两者较小值'],
-    ppoPositive: 'A>0：ρ超过1.2后，该样本的裁剪项不再奖励继续上推。ρ过低时仍有纠正方向的梯度。',
-    ppoNegative: 'A<0：ρ低于0.8后，该样本项不再奖励继续下压。ρ过高时不会替错误方向截断惩罚。',
-    ppoNote: '这里是最大化目标，不能把min换成max，也不等于把实际概率硬锁在区间内。',
+    importanceTitle: '实验：换一批旧答卷，估计的平均分会变吗？',
+    batchLabel: count => `答对 ${count} 次`,
+    batchMetrics: ['直接平均', '加权估计', '当前期望'],
+    ppoTitle: '实验：切换优势，看哪边停止变化',
+    ppoOptions: ['正优势 Â = +1', '负优势 Â = −1'],
+    ppoHead: ['ρ', '原始项', '裁剪项', '取较小值'],
+    ppoLegend: ['原始项', 'PPO 目标'],
+    ppoCaptions: ['ρ 超过 1.2 后，目标保持在 1.2。', 'ρ 低于 0.8 后，目标保持在 −0.8。'],
     lengthTitle: '实验：两条回答长度2与6，每个token拿到多大权重？',
     lengthOptions: ['逐序列平均', '全批token平均'],
     lengthHead: ['回答', '长度', '每token外部系数', '该回答总系数'],
@@ -87,12 +89,14 @@ const labStrings = {
     baselineOptions: ['No baseline', 'Subtract the mean (100.5)', 'Subtract 100'],
     directions: ['Left', 'Stay', 'Right'],
     gradientMean: 'Mean gradient', gradientVariance: 'Variance',
-    ppoTitle: 'Lab: same ratio — the sign of the advantage decides which side gets clipped',
-    ppoOptions: ['A=+1', 'A=−1'],
-    ppoHead: ['ρ', 'ρA', 'clip(ρ)A', 'min (the smaller value)'],
-    ppoPositive: 'A>0: once ρ exceeds 1.2 the clipped term stops rewarding further increases. When ρ is too low there is still a gradient correcting the direction.',
-    ppoNegative: 'A<0: once ρ drops below 0.8 the term stops rewarding further decreases. When ρ is too high it does not truncate the penalty for a wrong direction.',
-    ppoNote: 'This is a maximisation objective: min cannot be replaced by max, and it is not the same as hard-clamping the actual probability into the interval.',
+    importanceTitle: 'Lab: how does the estimate change across old batches?',
+    batchLabel: count => `${count} correct`,
+    batchMetrics: ['Raw mean', 'Weighted', 'True mean'],
+    ppoTitle: 'Lab: switch the advantage and find the flat side',
+    ppoOptions: ['Positive Â = +1', 'Negative Â = −1'],
+    ppoHead: ['ρ', 'Raw', 'Clipped', 'Minimum'],
+    ppoLegend: ['Raw term', 'PPO objective'],
+    ppoCaptions: ['Above ρ = 1.2 the objective stays at 1.2.', 'Below ρ = 0.8 the objective stays at −0.8.'],
     lengthTitle: 'Lab: answers of length 2 and 6 — how much weight does each token get?',
     lengthOptions: ['average per sequence', 'average over all tokens in the batch'],
     lengthHead: ['answer', 'length', 'external per-token coefficient', 'total coefficient for this answer'],
@@ -122,8 +126,62 @@ function metricsRow(labels, values) {
   return `<div class="l4-choice-metrics">${cells.join('')}</div>`;
 }
 
+function ppoPanel(advantage, caption, strings) {
+  const ratios = [0.5, 0.8, 1, 1.2, 1.5];
+  const samples = ratios.map(ratio => ({ratio, ...clippedSurrogate(ratio, advantage)}));
+  const x = ratio => 46 + (ratio - 0.5) * 324;
+  const topValue = advantage > 0 ? 1.5 : -0.5;
+  const y = value => 18 + (topValue - value) * 150;
+  const ticks = samples.map(({ratio, raw}) =>
+    `<line x1="${x(ratio)}" x2="${x(ratio)}" y1="18" y2="168"/>` +
+    `<text x="${x(ratio)}" y="190">${ratio.toFixed(1)}</text>` +
+    `<text x="34" y="${y(raw) + 4}" text-anchor="end">${raw.toFixed(1)}</text>`
+  );
+  const points = samples.map(({ratio, value}) => `${x(ratio)},${y(value)}`);
+  const rawLine = samples.map(({ratio, raw}) => `${x(ratio)},${y(raw)}`);
+  const markers = samples.map(({ratio, value}) => `<circle cx="${x(ratio)}" cy="${y(value)}" r="4"/>`);
+  const chart = [
+    `<svg class="l4-ppo-plot" role="img" aria-label="${caption}" viewBox="0 0 400 202" text-anchor="middle">`,
+    `<rect x="${x(0.8)}" y="18" width="${x(1.2) - x(0.8)}" height="150" fill="var(--soft)"/>`,
+    ...ticks,
+    '<line x1="46" x2="370" y1="168" y2="168"/><text x="392" y="190">ρ</text>',
+    `<polyline points="${rawLine.join(' ')}" stroke="var(--muted)" stroke-dasharray="5 5"/>`,
+    `<polyline points="${points.join(' ')}" stroke="var(--accent)" stroke-width="3"/>`,
+    ...markers,
+    '</svg>',
+  ].join('');
+  const legend = strings.ppoLegend.map(label => `<span>${label}</span>`).join('');
+  const headers = strings.ppoHead.map(label => `<th>${label}</th>`).join('');
+  const rows = samples.map(({ratio, raw, clipped, value}) =>
+    `<tr><th>${ratio.toFixed(1)}</th><td>${raw.toFixed(1)}</td><td>${clipped.toFixed(1)}</td><td><strong>${f(value)}</strong></td></tr>`
+  ).join('');
+  return `<div class="l4-ppo-key">${legend}</div>${chart}<p>${caption}</p><table class="l4-ppo-values"><thead><tr>${headers}</tr></thead><tbody>${rows}</tbody></table>`;
+}
+
 export function renderLecture4Lab(name, lang = 'zh') {
  const S = labStrings[lang] ?? labStrings.zh;
+ if (name === 'importance') {
+   const batchSize = 10;
+   const correctCounts = [5, 4, 7];
+   const oldPolicy = [0.5, 0.5];
+   const currentPolicy = [0.8, 0.2];
+   const rewards = [1, 0];
+   const target = importanceExpectation(oldPolicy, currentPolicy, rewards);
+   const weights = currentPolicy.map((probability, i) => probability / oldPolicy[i]);
+   const panels = correctCounts.map(correct => {
+     const counts = [correct, batchSize - correct];
+     const tiles = '<b>✓</b>'.repeat(correct) + '<span>×</span>'.repeat(batchSize - correct);
+     const totals = counts.map((count, i) => count * weights[i] * rewards[i]);
+     const estimate = (totals[0] + totals[1]) / batchSize;
+     const rows = counts.map((count, i) => {
+       const equation = `${count} × ${weights[i]} × ${rewards[i]} = ${Number(totals[i].toFixed(1))}`;
+       return `<div><span>${S.locations[i]} × ${count}</span><strong>${equation}</strong></div>`;
+     });
+     const scores = [correct / batchSize, estimate, target].map(value => value.toFixed(2));
+     return `<div class="l4-papers" aria-hidden="true">${tiles}</div><div class="l4-batch">${rows.join('')}</div>${metricsRow(S.batchMetrics, scores)}`;
+   });
+   return lab(name, S.importanceTitle, correctCounts.map(S.batchLabel), panels);
+ }
  if (name === 'policy-step') {
    const learningRate = 0.2;
    const {p, samples, mean} = bernoulliGradient(0);
@@ -166,7 +224,10 @@ export function renderLecture4Lab(name, lang = 'zh') {
    });
    return lab(name, S.baselineTitle, S.baselineOptions, panels);
  }
- if(name==='ppo-clip')return lab('ppo-clip',S.ppoTitle,S.ppoOptions,[1,-1].map(a=>`<table><thead><tr><th>${S.ppoHead[0]}</th><th>${S.ppoHead[1]}</th><th>${S.ppoHead[2]}</th><th>${S.ppoHead[3]}</th></tr></thead><tbody>${[.5,.8,1,1.2,1.5].map(r=>{const s=clippedSurrogate(r,a);return `<tr><th>${r.toFixed(1)}</th><td>${f(s.raw)}</td><td>${f(s.clipped)}</td><td>${f(s.value)}</td></tr>`;}).join('')}</tbody></table><p>${a>0?S.ppoPositive:S.ppoNegative}${S.ppoNote}</p>`));
+ if (name === 'ppo-clip') {
+   const panels = [1, -1].map((advantage, i) => ppoPanel(advantage, S.ppoCaptions[i], S));
+   return lab(name, S.ppoTitle, S.ppoOptions, panels);
+ }
  if(name==='length-weight') {
   const lengths=[2,6],w=normalizationWeights(lengths);
   return lab('length-weight',S.lengthTitle,S.lengthOptions,['sequence','token'].map(key=>`<table><thead><tr><th>${S.lengthHead[0]}</th><th>${S.lengthHead[1]}</th><th>${S.lengthHead[2]}</th><th>${S.lengthHead[3]}</th></tr></thead><tbody>${lengths.map((n,i)=>`<tr><th>${i+1}</th><td>${n}</td><td>${f(w[key][i])}</td><td>${f(n*w[key][i])}</td></tr>`).join('')}</tbody></table><p>${key==='sequence'?S.lengthSequence:S.lengthToken}${S.lengthNote}</p>`));
