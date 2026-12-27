@@ -2,7 +2,7 @@
 
 一个统一风格、可部署的 AI 学习站。内容覆盖课程、模型原理和开发框架，保留“概念 → 为什么 → 具体例子 → 易错点”的讲解方式。
 
-当前内容：CME295 第一讲13个章节、第二讲10篇、第三讲12篇、第四讲11篇、第五讲12篇、第六讲13篇详细讲解，以及 LangChain、LangGraph、Eino 三篇概念导读。框架 API 教程和实战尚待整理。
+当前内容包括 CME295 第一讲13个章节、第二讲10篇、第三讲12篇、第四讲11篇、第五讲12篇、第六讲13篇详细讲解，Alma Agent 源码实战六章，以及 LangChain、LangGraph、Eino 三篇概念导读。
 
 ## 运行
 
@@ -25,6 +25,7 @@ npm start
 - `/labs.html`：可交互实验（清单从正文中的实验标记自动收集，按讲次分组）
 - `/map.html`：建议的学习路径
 - `/collections/cme295.html`：按第一至第六讲分组的课程目录
+- `/collections/alma.html`：Alma Agent 源码实战，初学者从 [六章学习路线](content/collections/alma/learning-path.md) 开始
 - `/topics/cme295/l2-overview.html`：第二讲导读与页码索引
 - `/topics/cme295/l3-overview.html`：第三讲训练流程与页码索引
 - `/topics/cme295/l4-overview.html`：第四讲RL、PPO、GRPO与蒸馏导读

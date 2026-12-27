@@ -20,6 +20,19 @@
       "editionEn": "Edition: Fall 2026"
     },
     {
+      "slug": "alma",
+      "title": "Alma · Agent 源码实战",
+      "kind": "course",
+      "label": "实战课程",
+      "description": "从查一份构建日志开始，跟着六章练习读懂 Agent 怎样调用工具、记住任务、应对变化和验证结果。",
+      "edition": "Alma 0.4.3043 · e5e84ba58 · Go 1.26.2",
+      "icon": "↻",
+      "titleEn": "Alma · Inside an AI Agent",
+      "descriptionEn": "Investigate a build log across six chapters and trace how an agent calls tools, tracks work, handles changes and verifies results.",
+      "labelEn": "Hands-on course",
+      "editionEn": "Alma 0.4.3043 · e5e84ba58 · Go 1.26.2"
+    },
+    {
       "slug": "langchain",
       "title": "LangChain",
       "kind": "framework",

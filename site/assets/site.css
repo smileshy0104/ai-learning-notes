@@ -283,6 +283,47 @@
 .theme-toggle{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--muted);font-size:11px;white-space:nowrap}
 .theme-toggle:hover{border-color:var(--accent);color:var(--accent)}
 .theme-toggle [data-theme-icon]{font-size:13px;line-height:1}
+.lesson-content .source-excerpt {
+  margin: 20px 0;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--code-bg);
+}
+.lesson-content .source-excerpt figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 14px;
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+}
+.lesson-content .source-excerpt figcaption code {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+.lesson-content .source-excerpt pre {
+  margin: 0;
+  padding: 14px;
+  border: 0;
+}
+.lesson-content pre code:is(.language-go, .language-mjs, .language-ts) {
+  display: block;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  tab-size: 2;
+  line-height: 1.65;
+}
+@media (max-width: 650px) {
+  .lesson-content pre code:is(.language-go, .language-mjs, .language-ts) {
+    font-size: 12px;
+    white-space: pre;
+  }
+}
 .icon-link{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--muted)}
 .icon-link:hover{border-color:var(--accent);color:var(--accent)}
 @media(max-width:850px){.topbar-tools{gap:14px}}
