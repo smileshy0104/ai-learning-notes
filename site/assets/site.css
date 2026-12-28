@@ -311,6 +311,28 @@
   padding: 14px;
   border: 0;
 }
+.lesson-content .alma-figure-scroll {
+  overflow-x: auto;
+  margin: 20px 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--diagram-bg);
+}
+.lesson-content .alma-figure-scroll svg {
+  display: block;
+  width: 100%;
+  min-width: 540px;
+  max-width: 640px;
+  margin: 0 auto;
+  height: auto;
+}
+.lesson-content .alma-figure-caption {
+  font-size: 12px;
+  color: var(--muted);
+  margin: -12px 0 22px;
+  text-align: center;
+}
 .lesson-content pre code:is(.language-go, .language-mjs, .language-ts) {
   display: block;
   font-family: ui-monospace, Menlo, Consolas, monospace;

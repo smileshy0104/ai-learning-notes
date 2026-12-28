@@ -24,11 +24,11 @@
       "title": "Alma · Agent 源码实战",
       "kind": "course",
       "label": "实战课程",
-      "description": "从查一份构建日志开始，跟着六章练习读懂 Agent 怎样调用工具、记住任务、应对变化和验证结果。",
+      "description": "从查一份构建日志开始，跟着十章练习读懂 Agent 内核（循环、工具、记忆、改向、评测）与 Alma 生产工程（状态对账、SQLite 事务、双后端路由与多端架构）。",
       "edition": "Alma 0.4.3043 · e5e84ba58 · Go 1.26.2",
       "icon": "↻",
       "titleEn": "Alma · Inside an AI Agent",
-      "descriptionEn": "Investigate a build log across six chapters and trace how an agent calls tools, tracks work, handles changes and verifies results.",
+      "descriptionEn": "Investigate a build log across ten chapters, from the agent runtime core to client reconciliation, SQLite transactions, dual-backend routing and multi-client architecture.",
       "labelEn": "Hands-on course",
       "editionEn": "Alma 0.4.3043 · e5e84ba58 · Go 1.26.2"
     },

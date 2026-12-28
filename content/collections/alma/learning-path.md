@@ -1,7 +1,7 @@
 ---
 slug: learning-path
 title: 从零认识 Agent：谁去查了构建日志？
-description: 通过一份构建报告，学会分辨模型提议、工具执行和验证证据。用六章学习路线找到第一个适合自己的源码练习。
+description: 通过一份构建报告，学会分辨模型提议、工具执行和验证证据。用十章学习路线找到第一个适合自己的源码练习，并打通生产工程闭环。
 collection: alma
 order: 5
 kind: lesson
@@ -29,6 +29,9 @@ tags: [Alma, Agent 入门, 学习路线, Harness, Go]
 - **工具（Tool）** 像同事用的日志查询功能，输入构建编号，返回一条记录或一条错误。
 - **运行时（Harness）** 负责传话和安排执行。它检查能否查询、调用工具，再把结果放进模型下一次能读到的消息里。
 
+<div class="alma-figure-scroll"><svg viewBox="0 0 640 232" role="img" aria-label="Agent 三角色协作示意图：用户向运行时提出查 B17，运行时把问题交给模型，模型提议调用 read_log，运行时校验权限并标记 c1 后执行工具，拿到日志再送回模型生成最终报告"><text x="320" y="20" fill="var(--ink)" font-size="12.5" font-weight="700" text-anchor="middle">B17 排查中的三角色协作：模型只提议，运行时管执行与传话</text><rect x="14" y="126" width="110" height="72" rx="8" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="69" y="148" fill="var(--ink)" font-size="11.5" font-weight="700" text-anchor="middle">用户 (User)</text><text x="69" y="167" fill="var(--muted)" font-size="9.5" text-anchor="middle">任务：查 B17 失败</text><text x="69" y="183" fill="var(--muted)" font-size="9.5" text-anchor="middle">约束：代码只读</text><rect x="200" y="34" width="218" height="62" rx="8" fill="var(--card)" stroke="var(--accent)" stroke-width="1.5"/><text x="309" y="56" fill="var(--accent)" font-size="11.5" font-weight="700" text-anchor="middle">模型 (LLM)</text><text x="309" y="74" fill="var(--ink)" font-size="9.5" text-anchor="middle">② 提议 read_log("B17")</text><text x="309" y="88" fill="var(--muted)" font-size="9" text-anchor="middle">⑤ 拿到日志后撰写有证据的报告</text><rect x="200" y="126" width="218" height="72" rx="8" fill="var(--selected)" stroke="var(--accent)" stroke-width="1.8"/><text x="309" y="148" fill="var(--accent)" font-size="11.5" font-weight="700" text-anchor="middle">运行时 (Harness)</text><text x="309" y="166" fill="var(--ink)" font-size="9.5" text-anchor="middle">准备消息 · 检查范围 · 分配编号 c1</text><text x="309" y="183" fill="var(--muted)" font-size="9" text-anchor="middle">执行工具 · 回填结果 · 决定何时停下</text><rect x="496" y="126" width="130" height="72" rx="8" fill="var(--accent)"/><text x="561" y="148" fill="var(--on-accent)" font-size="11.5" font-weight="700" text-anchor="middle">工具 (Tool)</text><text x="561" y="167" fill="var(--on-accent)" font-size="9.5" text-anchor="middle">read_log("B17")</text><text x="561" y="183" fill="var(--on-accent)" font-size="9" text-anchor="middle">返回 200 → 500 日志</text><path d="M124 149 H198" stroke="var(--accent)" stroke-width="1.6"/><path d="M192 145 L200 149 L192 153" fill="none" stroke="var(--accent)" stroke-width="1.6"/><text x="161" y="143" fill="var(--accent)" font-size="9.5" font-weight="600" text-anchor="middle">① 提问</text><path d="M200 176 H126" stroke="var(--diagram-arrow)" stroke-width="1.5" stroke-dasharray="4 3"/><path d="M132 172 L124 176 L132 180" fill="none" stroke="var(--diagram-arrow)" stroke-width="1.5"/><text x="161" y="191" fill="var(--muted)" font-size="9.5" text-anchor="middle">⑤ 交付报告</text><path d="M270 126 V98" stroke="var(--accent)" stroke-width="1.6"/><path d="M266 104 L270 96 L274 104" fill="none" stroke="var(--accent)" stroke-width="1.6"/><text x="236" y="116" fill="var(--muted)" font-size="9" text-anchor="middle">送入历史</text><path d="M348 96 V124" stroke="var(--accent)" stroke-width="1.6"/><path d="M344 118 L348 126 L352 118" fill="none" stroke="var(--accent)" stroke-width="1.6"/><text x="386" y="116" fill="var(--accent)" font-size="9" font-weight="600" text-anchor="middle">② 提议 / ⑤ 答复</text><path d="M418 149 H494" stroke="var(--accent)" stroke-width="1.6"/><path d="M488 145 L496 149 L488 153" fill="none" stroke="var(--accent)" stroke-width="1.6"/><text x="456" y="143" fill="var(--accent)" font-size="9.5" font-weight="600" text-anchor="middle">③ 调用 c1</text><path d="M496 176 H420" stroke="var(--diagram-arrow)" stroke-width="1.6"/><path d="M426 172 L418 176 L426 180" fill="none" stroke="var(--diagram-arrow)" stroke-width="1.6"/><text x="456" y="191" fill="var(--muted)" font-size="9.5" text-anchor="middle">④ 日志结果</text><text x="320" y="220" fill="var(--muted)" font-size="10" text-anchor="middle">模型看不见外部日志，必须经由运行时调用工具并把结果送回，才能产出可核对的结论</text></svg></div>
+<p class="alma-figure-caption">图 1.1 · 模型、运行时与工具的分工（对应下表第 1–5 步）</p>
+
 | 顺序 | 谁做了什么 | 留下的记录 |
 | --- | --- | --- |
 | 1 | 用户给出任务和范围 | 查 B17，项目代码只读 |
@@ -48,11 +51,11 @@ tags: [Alma, Agent 入门, 学习路线, Harness, Go]
 
 在纸上遮住第 4 行，再写一次你能交付的结论。如果你会把“测试失败，收到 500”改成“需要先取得 B17 的日志”，你就找到了工具给模型增加的那份信息。
 
-## 六章学习路线
+## 十章学习路线
 
-把一份 B17 报告从头做到尾。每章分三次练习，每次只追一个问题。点章名进入正文，最后一列是合上笔记后可以自己检查的成果。
+把一份 B17 报告从头做到尾。前六章拆解 Agent 运行时内核，后四章补齐状态对账、SQLite 事务、双后端路由与多端架构。点章名进入正文，最后一列是合上笔记后可以自己检查的成果。
 
-| 章节 | 三次练习，依次完成 | 学完能交付什么 |
+| 章节 | 关键练习，依次完成 | 学完能交付什么 |
 | --- | --- | --- |
 | 01 · 本章，认识 Agent | 分清模型和程序 → 给日志标来源 → 读一次纯文本测试 | 标出哪一步取得了新证据 |
 | [02 · 模型和工具的循环](agent-loop.html) | 预测第二次请求 → 找到工具结果 → 解释停止条件 | 一份能配对调用和结果的消息记录 |
@@ -60,10 +63,14 @@ tags: [Alma, Agent 入门, 学习路线, Harness, Go]
 | [04 · 上下文与记忆](context-memory.html) | 复盘任务遗失 → 补全任务摘要 → 模拟记忆查询超时 | 一份别人能接手的 B17 进度记录 |
 | [05 · 中途改要求和停止](steering.html) | 处理新指令 → 配对跳过的调用 → 识别无进展的轮询 | 一张说明哪些动作已经发生的时间表 |
 | [06 · 子任务与验收](subagents-eval.html) | 委派查日志 → 分配最后一步 → 用证据验收 | 一份经得起旧日志和缺失日志检验的报告 |
+| [07 · 线程状态对账](thread-ledger.html) | 排查旧快照吞消息 → 验证时间围栏 → 用 SendKey 防二次浮入 | 一套保护实时流式消息不丢失、不重播的对账规则 |
+| [08 · 存储模型与原子事务](storage-schema.html) | 拆解主路径与分支尾巴 → 验证单事务替换与崩溃回滚 → 写无损迁移 | 一份经得起重试和崩溃考验的 SQLite 持久化方案 |
+| [09 · Go 与 Node 双后端](dual-backend-routing.html) | 验证惰性不唤醒 Node → 追踪跨端停止路由 → 用环境变量灰度回退 | 一张分清端口归属与内部桥接边界的路由图 |
+| [10 · 全景版图与加密中继](ecosystem-overview.html) | 理解 Skill-first 与多端分工 → 验证 E2E 密钥派生与防重放 | 一张覆盖桌面、移动端与中继的完整工程地图 |
 
-**第一次学，先完成前两章。** 先能画出“用户提问 → 模型提出读取 → 程序执行 → 结果返回 → 模型答复”的顺序。等你能指出删除哪条消息会让结论失去依据，再进入工具、记忆与多 Agent 协作。
+**第一次学，先完成前两章。** 先能画出“用户提问 → 模型提出读取 → 程序执行 → 结果返回 → 模型答复”的顺序。等你能指出删除哪条消息会让结论失去依据，再进入工具、记忆与多 Agent 协作，最后通过 07–10 章把项目工程全貌拼完整。
 
-**只用纸笔也能走完六章。** 从[第二章的两次输入](agent-loop.html#topic-1)开始，每章先读开头的 B17 情境，按链接跳到章末练习。做完再回来看源码。例如，你已经知道“必须把日志交给模型”，接下来就能带着“哪一行把日志加进去了”去找代码。
+**只用纸笔也能走完前六章。** 从[第二章的两次输入](agent-loop.html#topic-1)开始，每章先读开头的 B17 情境，按链接跳到章末练习。做完再回来看源码。例如，你已经知道“必须把日志交给模型”，接下来就能带着“哪一行把日志加进去了”去找代码。
 
 ## 第一次读 Go 测试
 
@@ -155,6 +162,9 @@ func sse(parts ...string) func(w http.ResponseWriter, f http.Flusher) {
 </figure>
 
 这里的 `for` 才是在遍历响应片段。每次 `Flush()` 都把已写入的内容向客户端发送。数 `l.bodies` 可以知道程序问过模型几次，数 `parts` 会把正文、结束标记、用量等片段一起算进去。
+
+<div class="alma-figure-scroll"><svg viewBox="0 0 640 186" role="img" aria-label="一次模型请求与流式分片示意图：程序发出 1 次 HTTP 请求记录为 l.bodies[0]，服务端在同一条 SSE 响应流里依次 Flush 四个片段，接收方按 chunk.ID 把 Hel 和 lo there 拼成 Hello there"><text x="320" y="20" fill="var(--ink)" font-size="12.5" font-weight="700" text-anchor="middle">一次请求 ≠ 一个片段：SSE 流式响应如何拼成一条完整消息</text><rect x="14" y="48" width="128" height="86" rx="8" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="78" y="72" fill="var(--ink)" font-size="11" font-weight="700" text-anchor="middle">1 次 HTTP 请求</text><text x="78" y="92" fill="var(--accent)" font-size="10" font-weight="600" text-anchor="middle">l.bodies[0]</text><text x="78" y="112" fill="var(--muted)" font-size="9" text-anchor="middle">len(l.bodies) == 1</text><path d="M142 91 H178" stroke="var(--accent)" stroke-width="1.6"/><path d="M172 87 L180 91 L172 95" fill="none" stroke="var(--accent)" stroke-width="1.6"/><rect x="182" y="38" width="244" height="106" rx="8" fill="var(--card)" stroke="var(--accent)" stroke-width="1.5"/><text x="304" y="57" fill="var(--accent)" font-size="10.5" font-weight="700" text-anchor="middle">同一条 SSE 响应流（4 次 Flush）</text><rect x="192" y="68" width="52" height="36" rx="5" fill="var(--selected)" stroke="var(--accent)"/><text x="218" y="84" fill="var(--ink)" font-size="9.5" font-weight="700" text-anchor="middle">"Hel"</text><text x="218" y="98" fill="var(--muted)" font-size="8" text-anchor="middle">delta 1</text><rect x="250" y="68" width="60" height="36" rx="5" fill="var(--selected)" stroke="var(--accent)"/><text x="280" y="84" fill="var(--ink)" font-size="9.5" font-weight="700" text-anchor="middle">"lo there"</text><text x="280" y="98" fill="var(--muted)" font-size="8" text-anchor="middle">delta 2</text><rect x="316" y="68" width="48" height="36" rx="5" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="340" y="84" fill="var(--ink)" font-size="9" text-anchor="middle">"stop"</text><text x="340" y="98" fill="var(--muted)" font-size="8" text-anchor="middle">结束</text><rect x="370" y="68" width="46" height="36" rx="5" fill="var(--soft)" stroke="var(--diagram-line)"/><text x="393" y="84" fill="var(--ink)" font-size="9" text-anchor="middle">usage</text><text x="393" y="98" fill="var(--muted)" font-size="8" text-anchor="middle">用量</text><text x="304" y="130" fill="var(--muted)" font-size="9" text-anchor="middle">按 chunk.ID 命中同一消息槽位，逐段拼接</text><path d="M426 91 H462" stroke="var(--accent)" stroke-width="1.6"/><path d="M456 87 L464 91 L456 95" fill="none" stroke="var(--accent)" stroke-width="1.6"/><rect x="466" y="48" width="160" height="86" rx="8" fill="var(--accent)"/><text x="546" y="71" fill="var(--on-accent)" font-size="11" font-weight="700" text-anchor="middle">接收方拼接结果</text><text x="546" y="93" fill="var(--on-accent)" font-size="11" font-weight="600" text-anchor="middle">"Hello there"</text><text x="546" y="114" fill="var(--on-accent)" font-size="9" text-anchor="middle">state: streaming → done</text><text x="320" y="170" fill="var(--muted)" font-size="10" text-anchor="middle">数模型请求看 l.bodies 长度；看边打字边显示看 SSE 里的多次 Flush 片段</text></svg></div>
+<p class="alma-figure-caption">图 1.2 · TestRunTextTurn 中一次请求如何经由多个流式片段拼成最终消息</p>
 
 ### 接收方怎样知道往哪里加文字
 
